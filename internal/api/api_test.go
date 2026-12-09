@@ -118,7 +118,7 @@ func TestModelSquareIntervalSettingsRoundTrip(t *testing.T) {
 	for _, tc := range []struct{ input, want int }{{0, 5}, {-1, 5}, {1, 1}, {7, 7}, {1440, 1440}, {1441, 1440}} {
 		response := doJSONReq(t, h, http.MethodPut, "/api/settings", map[string]any{
 			"model_square_interval_minutes": tc.input,
-			"sync_interval_minutes": 17,
+			"sync_interval_minutes":         17,
 		})
 		if ok, _ := response["ok"].(bool); !ok {
 			t.Fatalf("save settings: %+v", response)

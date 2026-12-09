@@ -653,19 +653,19 @@ type ModelPerf struct {
 }
 
 type usagePerfAgg struct {
-	requests30d     int64
-	compTokens30d   int64
-	compSamples30d  int64
-	latSumMs30d     int64
-	latSamples30d   int64
-	tpsTokens30d    int64
-	tpsGenMs30d     int64
-	latSumMs24h     int64
-	latSamples24h   int64
-	tpsTokens24h    int64
-	tpsGenMs24h     int64
-	activeSites     map[int64]bool
-	lastUsedAt      int64
+	requests30d    int64
+	compTokens30d  int64
+	compSamples30d int64
+	latSumMs30d    int64
+	latSamples30d  int64
+	tpsTokens30d   int64
+	tpsGenMs30d    int64
+	latSumMs24h    int64
+	latSamples24h  int64
+	tpsTokens24h   int64
+	tpsGenMs24h    int64
+	activeSites    map[int64]bool
+	lastUsedAt     int64
 }
 
 func (a *usagePerfAgg) add(pr store.ModelPerfRow) {

@@ -37,11 +37,9 @@ func (m *Manager) newModelSquareScheduler() *modelSquareScheduler {
 		jitter:    func() time.Duration { return time.Duration(200+rand.IntN(601)) * time.Millisecond },
 		timeout:   60 * time.Second,
 		listSites: m.store.ListSites,
-		refresh: func(ctx context.Context, id int64) (*SyncResult, error) {
-			return m.syncPublicInfo(ctx, id, true)
-		},
-		setKV:    m.store.SetKV,
-		failures: make(map[int64]modelSquareFailure),
+		refresh:   m.refreshModelSquare,
+		setKV:     m.store.SetKV,
+		failures:  make(map[int64]modelSquareFailure),
 	}
 }
 
@@ -64,6 +62,9 @@ func (s *modelSquareScheduler) loop(ctx context.Context, ticks <-chan time.Time,
 			round(ctx)
 			done <- struct{}{}
 		}()
+		// Align the ticker with lastStart so its first tick cannot precede
+		// the due time by the cost of starting the round.
+		reset(s.interval())
 	}
 	if ctx.Err() != nil {
 		return

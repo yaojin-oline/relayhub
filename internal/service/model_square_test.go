@@ -111,6 +111,27 @@ func TestModelSquareLoopDropsTicksDuringRound(t *testing.T) {
 	})
 }
 
+func TestModelSquareTickerRunsEachInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testModelSquareScheduler()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var completions int
+		s.setKV = func(string, string) error { completions++; return nil }
+		go s.run(ctx, nil)
+		synctest.Wait()
+		for want := 1; want <= 3; want++ {
+			if completions != want {
+				t.Fatalf("rounds=%d want=%d", completions, want)
+			}
+			time.Sleep(s.interval())
+			synctest.Wait()
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
 func TestModelSquareConcurrencyJitterAndFailureIsolation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := testModelSquareScheduler()
@@ -239,7 +260,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 			} else {
 				_, _ = w.Write([]byte(`{"success":true,"data":[{"model_name":"gpt-test","model_ratio":1}]}`))
 			}
-		case "/", "/favicon.ico":
+		case "/", "/favicon.ico", "/logo.png", "/logo.svg":
 			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Errorf("unexpected authenticated/log/checkin request: %s", r.URL.Path)
@@ -252,6 +273,14 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	site := &model.Site{BaseURL: upstream.URL, Adapter: "newapi", Status: "active", LastLogTS: 123,
 		CheckinEnabled: true, CheckedInToday: true, LastCheckinDay: "2026-12-09", LastSyncAt: "original"}
 	if _, err := m.store.CreateSite(site); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.store.UpdateSite(site); err != nil {
+		t.Fatal(err)
+	}
+	// CreateSite initializes these fields itself; establish the state being protected.
+	baseline, err := m.store.GetSite(site.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	s := m.newModelSquareScheduler()
@@ -269,7 +298,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Status != "active" || saved.LastLogTS != 123 || !saved.CheckedInToday || !saved.CheckinEnabled || saved.LastCheckinDay != site.LastCheckinDay || saved.LastSyncAt != "original" {
+	if saved.Status != "active" || saved.LastLogTS != baseline.LastLogTS || !saved.CheckedInToday || !saved.CheckinEnabled || saved.LastCheckinDay != baseline.LastCheckinDay || saved.LastSyncAt != baseline.LastSyncAt {
 		t.Fatalf("account state changed: %+v", saved)
 	}
 	models, err := m.store.ListModels()
@@ -298,5 +327,16 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	saved, err = m.store.GetSite(site.ID)
 	if err != nil || saved.LastError != "" || len(s.failures) != 0 {
 		t.Fatalf("recovery failed: site=%+v err=%v", saved, err)
+	}
+	fail.Store(true)
+	result, err := m.SyncPublicInfo(context.Background(), site.ID)
+	if err != nil || result == nil || !result.OK || !strings.Contains(result.Message, "pricing unavailable") {
+		t.Fatalf("manual public sync warning contract changed: %+v %v", result, err)
+	}
+	lock.Lock()
+	_, err = m.SyncPublicInfo(context.Background(), site.ID)
+	lock.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "正在同步中") {
+		t.Fatalf("manual public sync busy contract changed: %v", err)
 	}
 }

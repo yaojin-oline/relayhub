@@ -137,56 +137,56 @@ type LogEntry struct {
 }
 
 type Settings struct {
-	CFImpersonate           string   `json:"cf_impersonate"`
-	Proxy                   string   `json:"proxy"`
-	ProxySubscription       string   `json:"proxy_subscription"`
-	ProxyNodes              string   `json:"proxy_nodes"`
-	ProxySubContent         string   `json:"proxy_sub_content"`
-	ProxySubFetchedAt       string   `json:"proxy_sub_fetched_at"`
-	ProxySubError           string   `json:"proxy_sub_error"`
-	ProxySubNodeCount       int      `json:"proxy_sub_node_count"`
-	ProxyPool               []string `json:"-"`
-	FlareSolverrURL         string   `json:"flaresolverr_url"`
-	CaptchaProvider         string   `json:"captcha_provider"`
-	CaptchaBaseURL          string   `json:"captcha_base_url"`
-	CaptchaAPIKey           string   `json:"-"`
-	CaptchaAPIKeyEnc        string   `json:"captcha_api_key_enc,omitempty"`
-	CaptchaAPIKeyConfigured bool     `json:"captcha_api_key_configured"`
-	CaptchaTimeout          int      `json:"captcha_timeout"`
-	RequestTimeout          int      `json:"request_timeout"`
-	VerifyTLS               bool     `json:"verify_tls"`
-	SyncConcurrency         int      `json:"sync_concurrency"`
-	AutoCheckin             bool     `json:"auto_checkin"`
-	PasswordChangeEnabled   bool     `json:"password_change_enabled"`
-	ModelTagRegex           string   `json:"model_tag_regex"`
-	ProfileThreshold        float64  `json:"profile_threshold"`
-	ProfileMinSamples       int      `json:"profile_min_samples"`
-	LogBackfillDays         int      `json:"log_backfill_days"`
-	LogPageSize             int      `json:"log_page_size"`
-	MaxPagesPerSync         int      `json:"max_pages_per_sync"`
-	SyncIntervalMinutes     int      `json:"sync_interval_minutes"`
-	ModelSquareIntervalMinutes int   `json:"model_square_interval_minutes"`
-	ModelSyncHour           int      `json:"model_sync_hour"`
+	CFImpersonate              string   `json:"cf_impersonate"`
+	Proxy                      string   `json:"proxy"`
+	ProxySubscription          string   `json:"proxy_subscription"`
+	ProxyNodes                 string   `json:"proxy_nodes"`
+	ProxySubContent            string   `json:"proxy_sub_content"`
+	ProxySubFetchedAt          string   `json:"proxy_sub_fetched_at"`
+	ProxySubError              string   `json:"proxy_sub_error"`
+	ProxySubNodeCount          int      `json:"proxy_sub_node_count"`
+	ProxyPool                  []string `json:"-"`
+	FlareSolverrURL            string   `json:"flaresolverr_url"`
+	CaptchaProvider            string   `json:"captcha_provider"`
+	CaptchaBaseURL             string   `json:"captcha_base_url"`
+	CaptchaAPIKey              string   `json:"-"`
+	CaptchaAPIKeyEnc           string   `json:"captcha_api_key_enc,omitempty"`
+	CaptchaAPIKeyConfigured    bool     `json:"captcha_api_key_configured"`
+	CaptchaTimeout             int      `json:"captcha_timeout"`
+	RequestTimeout             int      `json:"request_timeout"`
+	VerifyTLS                  bool     `json:"verify_tls"`
+	SyncConcurrency            int      `json:"sync_concurrency"`
+	AutoCheckin                bool     `json:"auto_checkin"`
+	PasswordChangeEnabled      bool     `json:"password_change_enabled"`
+	ModelTagRegex              string   `json:"model_tag_regex"`
+	ProfileThreshold           float64  `json:"profile_threshold"`
+	ProfileMinSamples          int      `json:"profile_min_samples"`
+	LogBackfillDays            int      `json:"log_backfill_days"`
+	LogPageSize                int      `json:"log_page_size"`
+	MaxPagesPerSync            int      `json:"max_pages_per_sync"`
+	SyncIntervalMinutes        int      `json:"sync_interval_minutes"`
+	ModelSquareIntervalMinutes int      `json:"model_square_interval_minutes"`
+	ModelSyncHour              int      `json:"model_sync_hour"`
 }
 
 func DefaultSettings() Settings {
 	return Settings{
-		CFImpersonate:         "chrome_131",
-		CaptchaTimeout:        120,
-		RequestTimeout:        30,
-		VerifyTLS:             true,
-		SyncConcurrency:       4,
-		AutoCheckin:           false,
-		PasswordChangeEnabled: false,
-		ModelTagRegex:         `^\s*\[([^\]]+)\]\s*(.+?)\s*$`,
-		ProfileThreshold:      1.5,
-		ProfileMinSamples:     3,
-		LogBackfillDays:       30,
-		LogPageSize:           100,
-		MaxPagesPerSync:       5,
-		SyncIntervalMinutes:   5,
+		CFImpersonate:              "chrome_131",
+		CaptchaTimeout:             120,
+		RequestTimeout:             30,
+		VerifyTLS:                  true,
+		SyncConcurrency:            4,
+		AutoCheckin:                false,
+		PasswordChangeEnabled:      false,
+		ModelTagRegex:              `^\s*\[([^\]]+)\]\s*(.+?)\s*$`,
+		ProfileThreshold:           1.5,
+		ProfileMinSamples:          3,
+		LogBackfillDays:            30,
+		LogPageSize:                100,
+		MaxPagesPerSync:            5,
+		SyncIntervalMinutes:        5,
 		ModelSquareIntervalMinutes: 5,
-		ModelSyncHour:         1,
+		ModelSyncHour:              1,
 	}
 }
 

@@ -37,14 +37,14 @@ type Manager struct {
 	keyring *secure.Keyring
 	dataDir string
 
-	mu         sync.RWMutex
-	settingsMu sync.Mutex // Serializes persisted settings with their in-memory copy.
-	settings   model.Settings
-	rules      *adapters.RuleBook
-	siteLocks  map[int64]*sync.Mutex
-	clients    map[int64]*pooledClient
-	hostGates  map[string]*hostGate
-	perfCache  perfCache
+	mu                         sync.RWMutex
+	settingsMu                 sync.Mutex // Serializes persisted settings with their in-memory copy.
+	settings                   model.Settings
+	rules                      *adapters.RuleBook
+	siteLocks                  map[int64]*sync.Mutex
+	clients                    map[int64]*pooledClient
+	hostGates                  map[string]*hostGate
+	perfCache                  perfCache
 	modelSquareSettingsChanged chan struct{}
 }
 
@@ -123,9 +123,9 @@ func NewManager(st *store.Store, keyring *secure.Keyring, dataDir string) (*Mana
 	return &Manager{
 		store: st, keyring: keyring, dataDir: dataDir,
 		settings: settings, rules: rules,
-		siteLocks: map[int64]*sync.Mutex{},
-		clients:   map[int64]*pooledClient{},
-		hostGates: map[string]*hostGate{},
+		siteLocks:                  map[int64]*sync.Mutex{},
+		clients:                    map[int64]*pooledClient{},
+		hostGates:                  map[string]*hostGate{},
 		modelSquareSettingsChanged: make(chan struct{}, 1),
 	}, nil
 }
@@ -1509,12 +1509,18 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 // password / token) and sites whose session expired keep working this way
 // instead of being discarded.
 func (m *Manager) SyncPublicInfo(ctx context.Context, id int64) (*SyncResult, error) {
-	return m.syncPublicInfo(ctx, id, false)
+	return m.runPublicInfo(ctx, id, false)
+}
+
+// refreshModelSquare shares the public collector without changing the manual
+// SyncPublicInfo contract or marking a logged-in account as expired.
+func (m *Manager) refreshModelSquare(ctx context.Context, id int64) (*SyncResult, error) {
+	return m.runPublicInfo(ctx, id, true)
 }
 
 // background preserves account state and treats plaza warnings as failures.
 // A nil result and nil error means the site was busy or disabled and skipped.
-func (m *Manager) syncPublicInfo(ctx context.Context, id int64, background bool) (*SyncResult, error) {
+func (m *Manager) runPublicInfo(ctx context.Context, id int64, background bool) (*SyncResult, error) {
 	lock := m.siteLock(id)
 	if !lock.TryLock() {
 		if background {

@@ -34,8 +34,8 @@ type sitePerfEntry struct {
 }
 
 type perfCache struct {
-	mu      sync.Mutex
-	bySite  map[string]*sitePerfEntry
+	mu     sync.Mutex
+	bySite map[string]*sitePerfEntry
 }
 
 func (c *perfCache) key(siteID int64, hours int) string {
@@ -79,10 +79,10 @@ type PlazaPerfModelSummary struct {
 }
 
 type PlazaPerfSummaryData struct {
-	Summary             *adapters.PerfSummaryStats          `json:"summary,omitempty"`
-	WindowStart         int64                               `json:"window_start,omitempty"`
-	WindowEnd           int64                               `json:"window_end,omitempty"`
-	Models              []PlazaPerfModelSummary             `json:"models"`
+	Summary             *adapters.PerfSummaryStats             `json:"summary,omitempty"`
+	WindowStart         int64                                  `json:"window_start,omitempty"`
+	WindowEnd           int64                                  `json:"window_end,omitempty"`
+	Models              []PlazaPerfModelSummary                `json:"models"`
 	RecentSuccessSeries map[string][]adapters.PerfSuccessPoint `json:"recent_success_series,omitempty"`
 }
 

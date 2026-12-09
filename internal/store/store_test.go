@@ -43,7 +43,7 @@ func testStore(t *testing.T) *Store {
 func TestModelSquareIntervalDefaultsForStoredSettings(t *testing.T) {
 	st := testStore(t)
 	for _, tc := range []struct {
-		raw string
+		raw  string
 		want int
 	}{
 		{`{"sync_interval_minutes":17}`, 5},

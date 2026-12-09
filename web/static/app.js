@@ -2816,6 +2816,7 @@ function normalizeSettingsDraft(s) {
     log_page_size: num(src.log_page_size, 100),
     max_pages_per_sync: num(src.max_pages_per_sync, 5),
     sync_interval_minutes: num(src.sync_interval_minutes, 5),
+    model_square_interval_minutes: num(src.model_square_interval_minutes, 5),
     model_sync_hour: num(src.model_sync_hour, 1),
   };
 }
@@ -2857,6 +2858,7 @@ function collectSettingsPanelToDraft() {
   if (el('setAutoCheckin')) d.auto_checkin = !!el('setAutoCheckin').checked;
   if (el('setPasswordChange')) d.password_change_enabled = !!el('setPasswordChange').checked;
   if (el('setInterval')) d.sync_interval_minutes = Number(val('setInterval') || 5);
+  if (el('setModelSquareInterval')) d.model_square_interval_minutes = Number(val('setModelSquareInterval') || 5);
   if (el('setModelHour')) {
     const rawHour = val('setModelHour');
     d.model_sync_hour = rawHour === '' ? 1 : Number(rawHour);
@@ -3016,6 +3018,7 @@ function settingsSectionHtml(tab) {
       ${switchRowHtml('setPasswordChange', '允许批量改密', '默认关闭。开启后仍需在账号列表手动选择站点并确认，调度器不会自动改密。', d.password_change_enabled)}
       <div class="form-grid" style="margin-top:14px">
         <div class="field"><label>自动同步间隔（分钟）</label><input class="input" id="setInterval" type="number" min="1" max="1440" inputmode="numeric" value="${num(d.sync_interval_minutes, 5)}"></div>
+        <div class="field"><label>模型广场刷新间隔（分钟）</label><input class="input" id="setModelSquareInterval" type="number" min="1" max="1440" inputmode="numeric" value="${num(d.model_square_interval_minutes, 5)}"><span class="hint">默认每 5 分钟刷新公开模型、状态与价格，独立于日志同步。</span></div>
         <div class="field"><label>模型价格同步时间（点）</label><input class="input" id="setModelHour" type="number" min="0" max="23" inputmode="numeric" value="${num(d.model_sync_hour, 1)}"><span class="hint">默认每天 1:00；错过会在启动后补跑一次。</span></div>
       </div>
       <div class="settings-subhead">日志增量与风控分页</div>
