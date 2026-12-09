@@ -58,6 +58,12 @@ func TestProfileBaselineAndOutlier(t *testing.T) {
 	if profile.BaselineWeekend < 19.99 || profile.BaselineWeekend > 20.01 {
 		t.Fatalf("baseline weekend = %v", profile.BaselineWeekend)
 	}
+	if profile.Version != 2 {
+		t.Fatalf("profile version = %d, want 2", profile.Version)
+	}
+	if profile.BaselineStdDev == 0 {
+		t.Fatal("baseline std dev should be calculated")
+	}
 	if len(days) != 14 {
 		t.Fatalf("expected 14 days, got %d", len(days))
 	}
@@ -73,6 +79,18 @@ func TestProfileBaselineAndOutlier(t *testing.T) {
 	}
 	if profile.Recent7Actual <= 0 {
 		t.Fatalf("recent 7 actual should be positive")
+	}
+	var criticalFound bool
+	for _, evt := range profile.Events {
+		if evt.Level == "critical" {
+			criticalFound = true
+			if evt.Category != "spike" && evt.Category != "drop" {
+				t.Fatalf("critical event should have spike/drop category, got %s", evt.Category)
+			}
+		}
+	}
+	if !criticalFound {
+		t.Fatal("expected at least one critical event")
 	}
 }
 

@@ -22,6 +22,9 @@ type schedulerState struct {
 }
 
 func (m *Manager) StartScheduler(ctx context.Context) {
+	if m.notifications != nil {
+		m.notifications.start(ctx)
+	}
 	lastModelDay, _ := m.store.GetKV("last_model_sync_day")
 	state := &schedulerState{lastPruneDay: model.LocalDay(time.Now()), lastModelDay: lastModelDay}
 	m.pruneOldData()

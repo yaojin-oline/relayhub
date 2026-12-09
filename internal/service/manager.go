@@ -33,9 +33,10 @@ type hostGate struct {
 }
 
 type Manager struct {
-	store   *store.Store
-	keyring *secure.Keyring
-	dataDir string
+	notifications *notificationService
+	store         *store.Store
+	keyring       *secure.Keyring
+	dataDir       string
 
 	mu                         sync.RWMutex
 	settingsMu                 sync.Mutex // Serializes persisted settings with their in-memory copy.
@@ -114,23 +115,31 @@ func NewManager(st *store.Store, keyring *secure.Keyring, dataDir string) (*Mana
 			settings.CaptchaAPIKeyEnc = ""
 		}
 	}
+	if err := decryptNotificationSecrets(&settings, keyring); err != nil {
+		return nil, err
+	}
 	settings.CaptchaAPIKeyConfigured = settings.CaptchaAPIKey != ""
 	rebuildProxyPool(&settings)
 	rules, err := loadRules(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{
+	m := &Manager{
 		store: st, keyring: keyring, dataDir: dataDir,
 		settings: settings, rules: rules,
 		siteLocks:                  map[int64]*sync.Mutex{},
 		clients:                    map[int64]*pooledClient{},
 		hostGates:                  map[string]*hostGate{},
 		modelSquareSettingsChanged: make(chan struct{}, 1),
-	}, nil
+	}
+	m.notifications = newNotificationService(m)
+	return m, nil
 }
 
 func (m *Manager) Close() {
+	if m.notifications != nil {
+		m.notifications.close()
+	}
 	m.evictAllClients()
 }
 
@@ -259,6 +268,9 @@ func (m *Manager) ReloadSettings() error {
 			return fmt.Errorf("验证码 API Key 解密失败: %w", err)
 		}
 	}
+	if err := decryptNotificationSecrets(&settings, m.keyring); err != nil {
+		return err
+	}
 	settings.CaptchaAPIKeyConfigured = settings.CaptchaAPIKey != ""
 	rebuildProxyPool(&settings)
 	m.mu.Lock()
@@ -279,6 +291,10 @@ func (m *Manager) SaveSettingsWithSecret(settings model.Settings, newKey string,
 	m.settingsMu.Lock()
 	defer m.settingsMu.Unlock()
 	current := m.Settings()
+	settings.NormalizeNotifications()
+	if err := m.prepareNotificationSecrets(&settings, current); err != nil {
+		return err
+	}
 	settings.ModelSquareIntervalMinutes = settings.ModelSquareInterval()
 	// Subscription cache is server-owned and omitted from public settings.
 	if settings.ProxySubscription == current.ProxySubscription {

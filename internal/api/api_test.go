@@ -207,3 +207,16 @@ func TestAPIAddAndSaveImmediatelyPopulateDashboardLogsAndModels(t *testing.T) {
 		t.Fatalf("expected /api/perf-metrics/summary success=true, got %+v", perfSummary)
 	}
 }
+
+func TestNotificationSettingsSecretsRedacted(t *testing.T) {
+	srv := newTestServer(t)
+	h := srv.Handler()
+	doJSONReq(t, h, http.MethodPut, "/api/settings", map[string]any{
+		"notify_enabled": true, "smtp_enabled": true, "smtp_password": "mail-secret", "qq_bot_enabled": true, "qq_bot_secret": "bot-secret",
+	})
+	got := doJSONReq(t, h, http.MethodGet, "/api/settings", nil)
+	data := got["data"].(map[string]any)
+	if data["smtp_password"] != "***" || data["qq_bot_secret"] != "***" {
+		t.Fatalf("secrets leaked: smtp=%v qq=%v", data["smtp_password"], data["qq_bot_secret"])
+	}
+}

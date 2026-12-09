@@ -106,6 +106,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/avatar/{id}", s.handleAvatar)
 	mux.HandleFunc("GET /api/analysis", s.handleAnalysis)
 
+	s.notificationRoutes(mux)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
 	mux.HandleFunc("GET /api/proxy/nodes", s.handleProxyNodes)
@@ -544,6 +545,7 @@ func (s *Server) handleAnalysis(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publicSettings() model.Settings {
 	live := s.mgr.Settings()
+	live.RedactNotificationSecrets()
 	live.ModelSquareIntervalMinutes = live.ModelSquareInterval()
 	live.CaptchaAPIKeyEnc = ""
 	live.CaptchaAPIKey = ""
@@ -565,11 +567,13 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		CaptchaAPIKey      string `json:"captcha_api_key"`
 		ClearCaptchaAPIKey bool   `json:"clear_captcha_api_key"`
 	}
+	input.Settings = s.mgr.Settings()
 	if err := decodeBody(r, &input); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	settings := input.Settings
+	settings.NormalizeNotifications()
 	settings.CaptchaProvider = strings.ToLower(strings.TrimSpace(settings.CaptchaProvider))
 	settings.CaptchaBaseURL = strings.TrimSpace(settings.CaptchaBaseURL)
 	settings.Proxy = strings.TrimSpace(settings.Proxy)

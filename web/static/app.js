@@ -24,6 +24,9 @@ const state = {
   selectedSites: new Set(),
   siteQuery: '',
   siteStatus: '',
+  siteSortBy: 'name',
+  siteSortOrder: 'asc',
+  siteColumns: { name: true, account: true, balance: true, today: true, week: true, total: true, status: true },
   logsFilters: { site_id: '', model: '', from: '', to: '', page: 1, size: 50 },
   charts: [],
   syncing: false,
@@ -1843,17 +1846,74 @@ function updateSyncIndicator() {
 
 function filteredSites() {
   const q = state.siteQuery.trim().toLowerCase();
-  return mergedSites().filter(s => {
+  let filtered = mergedSites().filter(s => {
     if (state.siteStatus && s.status !== state.siteStatus) return false;
     if (!q) return true;
     return [s.name, s.remark, s.domain, s.account, s.base_url].join(' ').toLowerCase().includes(q);
   });
+
+  // 排序
+  const { siteSortBy, siteSortOrder } = state;
+  if (siteSortBy) {
+    filtered.sort((a, b) => {
+      let valA, valB;
+      switch (siteSortBy) {
+        case 'name':
+          valA = (a.name || a.domain || '').toLowerCase();
+          valB = (b.name || b.domain || '').toLowerCase();
+          break;
+        case 'account':
+          valA = (a.account || '').toLowerCase();
+          valB = (b.account || '').toLowerCase();
+          break;
+        case 'balance':
+          valA = a.balance_cny || 0;
+          valB = b.balance_cny || 0;
+          break;
+        case 'today':
+          valA = a.today_used_cny || 0;
+          valB = b.today_used_cny || 0;
+          break;
+        case 'week':
+          valA = a.week_used_cny || 0;
+          valB = b.week_used_cny || 0;
+          break;
+        case 'total':
+          valA = a.total_used_cny || 0;
+          valB = b.total_used_cny || 0;
+          break;
+        case 'status':
+          valA = a.status || '';
+          valB = b.status || '';
+          break;
+        case 'sync':
+          valA = a.last_sync_at || 0;
+          valB = b.last_sync_at || 0;
+          break;
+        default:
+          return 0;
+      }
+
+      let cmp;
+      if (typeof valA === 'string') {
+        cmp = valA.localeCompare(valB, 'zh-CN');
+      } else {
+        cmp = valA - valB;
+      }
+
+      return siteSortOrder === 'asc' ? cmp : -cmp;
+    });
+  }
+
+  return filtered;
 }
 
 function sitesTableHtml(list) {
   if (!list.length) {
     return `<div class="table-wrap">${emptyHtml('没有匹配的站点', '调整搜索或筛选条件，或添加一个新的中转站', `<button class="btn primary" data-action="add-site">${icon('plus')} 添加中转站</button>`)}</div>`;
   }
+
+  const cols = state.siteColumns;
   const rows = list.map(site => {
     const checked = !site._pending && state.selectedSites.has(site.id) ? 'checked' : '';
     const name = site.name || site.domain;
@@ -1868,21 +1928,21 @@ function sitesTableHtml(list) {
 
     return `<tr class="${checked ? 'selected' : ''}">
       <td style="width:34px"><input class="checkbox site-select" type="checkbox" data-id="${site.id}" ${checked} ${site._pending ? 'disabled' : ''}></td>
-      <td><div class="cell-site">
+      ${cols.name ? `<td><div class="cell-site">
         ${avatarHtml(site)}
         <div class="grow"><div class="site-name" title="${esc(name)}">${esc(name)}</div>
           <div class="site-domain" title="${esc(site.domain)}${site.remark ? ' · ' + esc(site.remark) : ''}">${esc(site.domain)}${site.remark ? ' · ' + esc(site.remark) : ''}</div></div>
-      </div></td>
-      <td><div style="font-weight:550">${esc(site.account)}</div>
+      </div></td>` : ''}
+      ${cols.account ? `<td><div style="font-weight:550">${esc(site.account)}</div>
         <div class="flex gap-6" style="margin-top:5px;flex-wrap:wrap">
           <span class="pill muted">${esc(site.adapter === 'auto' ? '自动识别' : site.adapter)}</span>
           ${checkinPill(site)}
-        </div></td>
-      ${metric(site.balance_cny)}
-      ${metric(site.today_used_cny)}
-      ${metric(site.week_used_cny)}
-      ${metric(site.total_used_cny, 'dim')}
-      <td><div title="${esc(task ? task.detail : (site.last_error || ''))}">${statusPill(site)}</div>${subStatus}</td>
+        </div></td>` : ''}
+      ${cols.balance ? metric(site.balance_cny) : ''}
+      ${cols.today ? metric(site.today_used_cny) : ''}
+      ${cols.week ? metric(site.week_used_cny) : ''}
+      ${cols.total ? metric(site.total_used_cny, 'dim') : ''}
+      ${cols.status ? `<td><div title="${esc(task ? task.detail : (site.last_error || ''))}">${statusPill(site)}</div>${subStatus}</td>` : ''}
       <td><div class="cell-actions">
         <button class="btn icon plain" title="${task ? esc(task.detail) : '立即同步'}" data-action="site-sync" data-id="${site.id}" ${task || site._pending ? 'disabled' : ''}>${icon('sync')}</button>
         ${site.checkin_enabled ? `<button class="btn icon plain" title="签到" data-action="site-checkin" data-id="${site.id}" ${task || site._pending ? 'disabled' : ''}>${icon('checkin')}</button>` : ''}
@@ -1890,12 +1950,25 @@ function sitesTableHtml(list) {
       </div></td>
     </tr>`;
   }).join('');
+
+  const sortIcon = (col) => {
+    if (state.siteSortBy !== col) return '<span class="sort-indicator"></span>';
+    return state.siteSortOrder === 'asc'
+      ? '<span class="sort-indicator active">↑</span>'
+      : '<span class="sort-indicator active">↓</span>';
+  };
+
   return `<div class="table-wrap"><table class="data">
     <thead><tr>
       <th><input class="checkbox" type="checkbox" id="selectAll"></th>
-      <th>站点 / 备注</th><th>账号</th><th class="right">余额</th>
-      <th class="right">今日已用</th><th class="right">近 7 天</th><th class="right">历史使用</th>
-      <th>状态</th><th class="right">操作</th>
+      ${cols.name ? `<th><button class="th-sort" data-sort="name">站点 / 备注${sortIcon('name')}</button></th>` : ''}
+      ${cols.account ? `<th><button class="th-sort" data-sort="account">账号${sortIcon('account')}</button></th>` : ''}
+      ${cols.balance ? `<th class="right"><button class="th-sort" data-sort="balance">余额${sortIcon('balance')}</button></th>` : ''}
+      ${cols.today ? `<th class="right"><button class="th-sort" data-sort="today">今日已用${sortIcon('today')}</button></th>` : ''}
+      ${cols.week ? `<th class="right"><button class="th-sort" data-sort="week">近 7 天${sortIcon('week')}</button></th>` : ''}
+      ${cols.total ? `<th class="right"><button class="th-sort" data-sort="total">历史使用${sortIcon('total')}</button></th>` : ''}
+      ${cols.status ? `<th><button class="th-sort" data-sort="status">状态${sortIcon('status')}</button></th>` : ''}
+      <th class="right">操作</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -1914,8 +1987,9 @@ function batchBarHtml() {
 
 function sitesPageHtml() {
   const list = filteredSites();
-  return `<div class="toolbar">
-      <div class="search">${icon('search')}<input id="siteSearch" placeholder="搜索站点、域名、账号…" value="${esc(state.siteQuery)}"></div>
+  const cols = state.siteColumns;
+  return `<div class=”toolbar”>
+      <div class=”search”>${icon('search')}<input id=”siteSearch” placeholder=”搜索站点、域名、账号…” value=”${esc(state.siteQuery)}”></div>
       ${selectHtml({
         id: 'siteStatusFilter',
         value: state.siteStatus,
@@ -1927,15 +2001,27 @@ function sitesPageHtml() {
           { value: 'disabled', label: '停用' },
         ],
       })}
-      <div class="right flex gap-8">
-        <button class="btn small ghost" data-action="checkin-all">${icon('checkin')} 一键签到</button>
-        <button class="btn small ghost" data-action="bulk-add">${icon('download')} 批量导入</button>
-        <button class="btn small accent" data-action="add-site">${icon('plus')} 添加站点</button>
+      <div class=”right flex gap-8”>
+        <div class=”dropdown”>
+          <button class=”btn small ghost” data-action=”toggle-columns”>${icon('sliders')} 显示列</button>
+          <div class=”dropdown-menu” id=”columnMenu” style=”display:none”>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”name” ${cols.name ? 'checked' : ''}> 站点 / 备注</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”account” ${cols.account ? 'checked' : ''}> 账号</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”balance” ${cols.balance ? 'checked' : ''}> 余额</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”today” ${cols.today ? 'checked' : ''}> 今日已用</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”week” ${cols.week ? 'checked' : ''}> 近 7 天</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”total” ${cols.total ? 'checked' : ''}> 历史使用</label>
+            <label class=”dropdown-item”><input type=”checkbox” data-col=”status” ${cols.status ? 'checked' : ''}> 状态</label>
+          </div>
+        </div>
+        <button class=”btn small ghost” data-action=”checkin-all”>${icon('checkin')} 一键签到</button>
+        <button class=”btn small ghost” data-action=”bulk-add”>${icon('download')} 批量导入</button>
+        <button class=”btn small accent” data-action=”add-site”>${icon('plus')} 添加站点</button>
       </div>
     </div>
-    <div id="batchBar">${batchBarHtml()}</div>
-    <div id="sitesTableWrap">${sitesTableHtml(list)}</div>
-    <p class="tiny dim" style="margin-top:10px">余额与用量按站点“货币汇率”换算为 ￥；默认 1:1。点击“更多”可重新登录、刷新模型或改密。</p>`;
+    <div id=”batchBar”>${batchBarHtml()}</div>
+    <div id=”sitesTableWrap”>${sitesTableHtml(list)}</div>
+    <p class=”tiny dim” style=”margin-top:10px”>余额与用量按站点”货币汇率”换算为 ￥；默认 1:1。点击”更多”可重新登录、刷新模型或改密。</p>`;
 }
 
 async function renderSitesPage() {
@@ -1962,9 +2048,51 @@ function bindSitesToolbarEvents() {
       refreshSitesTable();
     });
   }
+
+  // 列显示控制
+  const toggleBtn = document.querySelector('[data-action="toggle-columns"]');
+  const menu = document.getElementById('columnMenu');
+  if (toggleBtn && menu) {
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isVisible = menu.style.display !== 'none';
+      menu.style.display = isVisible ? 'none' : 'block';
+    });
+
+    menu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const col = cb.dataset.col;
+        state.siteColumns[col] = cb.checked;
+        try {
+          localStorage.setItem('siteColumns', JSON.stringify(state.siteColumns));
+        } catch (e) { /* ignore */ }
+        refreshSitesTable();
+      });
+    });
+
+    document.addEventListener('click', () => {
+      menu.style.display = 'none';
+    });
+    menu.addEventListener('click', (e) => e.stopPropagation());
+  }
 }
 
 function bindSitesTableEvents() {
+  // 排序按钮事件
+  document.querySelectorAll('.th-sort').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.sort;
+      if (state.siteSortBy === col) {
+        state.siteSortOrder = state.siteSortOrder === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.siteSortBy = col;
+        state.siteSortOrder = 'asc';
+      }
+      refreshSitesTable();
+    });
+  });
+
+  // 选择框事件
   document.querySelectorAll('.site-select').forEach(cb => {
     cb.addEventListener('change', () => {
       const id = Number(cb.dataset.id);
@@ -2119,9 +2247,12 @@ function openSiteModal(site = null) {
           <div class="field full"><label>备注</label>
             <input class="input" name="remark" placeholder="例如：主力站 / 备用 / 只跑 Claude" value="${esc(s.remark || '')}"></div>
         </div>
-        <details style="margin-top:16px">
-          <summary class="muted small" style="cursor:pointer">高级：Cookie 导入 / Access Token / 额度单位</summary>
-          <div class="form-grid" style="margin-top:12px">
+        <details class="form-advanced-toggle" style="margin-top:20px">
+          <summary class="muted small" style="cursor:pointer;user-select:none;display:flex;align-items:center;gap:7px;transition:color 160ms ease">
+            <svg style="width:14px;height:14px;transition:transform 200ms var(--ease-out)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            高级：Cookie 导入 / Access Token / 额度单位
+          </summary>
+          <div class="form-grid" style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.07)">
             <div class="field full"><label>浏览器 Cookie</label>
               <textarea class="input" name="cookies" rows="3" placeholder="可粘贴 a=b; c=d 或 JSON。用于 Cloudflare / Turnstile 站点。"></textarea>
               <span class="hint">${isEdit ? '填写后会覆盖已保存的会话。' : '只填 Cookie 也可以添加站点。'}</span></div>
@@ -3526,7 +3657,16 @@ function bindGlobal() {
     syncShellSubNav(initialSub);
   }
   window.addEventListener('hashchange', () => renderRoute(false));
-  document.getElementById('refreshBtn').addEventListener('click', () => renderRoute(true));
+  document.getElementById('refreshBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.classList.contains('refreshing')) return;
+    btn.classList.add('refreshing');
+    try {
+      await renderRoute(true);
+    } finally {
+      setTimeout(() => btn.classList.remove('refreshing'), 600);
+    }
+  });
   document.getElementById('syncAllBtn').addEventListener('click', syncAll);
   document.getElementById('addSiteBtn').addEventListener('click', () => openSiteModal());
 
@@ -3592,11 +3732,31 @@ function bindGlobal() {
 }
 
 async function init() {
+  // 加载列可见性配置
+  try {
+    const saved = localStorage.getItem('siteColumns');
+    if (saved) state.siteColumns = { ...state.siteColumns, ...JSON.parse(saved) };
+  } catch (e) { /* ignore */ }
+
   bindGlobal();
-  try { state.settings = await api('/settings'); } catch (e) { /* settings optional */ }
-  try { state.meta = await api('/meta'); } catch (e) { /* optional */ }
-  try { await loadSites(true); } catch (e) { /* first run may have no sites */ }
+
+  // 优化数据加载顺序：优先加载关键数据
+  const criticalData = Promise.all([
+    api('/settings').catch(() => null),
+    loadSites(true).catch(() => [])
+  ]);
+
+  // 并行加载非关键数据
+  const metaPromise = api('/meta').catch(() => null);
+
+  const [settingsAndSites] = await Promise.all([criticalData]);
+  state.settings = settingsAndSites[0];
+
+  // 立即渲染页面，不等待 meta
   await renderRoute();
+
+  // 后台加载 meta
+  state.meta = await metaPromise;
 }
 
 init();

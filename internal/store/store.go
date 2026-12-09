@@ -195,12 +195,17 @@ func Open(path string) (*Store, error) {
 	if err := db.Ping(); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + notificationSchema); err != nil {
 		return nil, err
 	}
 	// Lightweight in-place migrations for databases created by older builds.
 	if err := ensureColumn(db, "sites", "use_proxy", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return nil, err
+	}
+	for _, col := range []struct{ name, decl string }{{"verify_code", "TEXT NOT NULL DEFAULT ''"}, {"group_id", "TEXT NOT NULL DEFAULT ''"}} {
+		if err := ensureColumn(db, "user_notify_binding", col.name, col.decl); err != nil {
+			return nil, err
+		}
 	}
 	ready = true
 	return &Store{db: db}, nil
@@ -289,10 +294,14 @@ func (s *Store) GetSettings() (model.Settings, error) {
 		settings.SyncIntervalMinutes = 5
 	}
 	settings.ModelSquareIntervalMinutes = settings.ModelSquareInterval()
+	settings.NormalizeNotifications()
 	return settings, nil
 }
 
 func (s *Store) SaveSettings(settings model.Settings) error {
+	settings.NormalizeNotifications()
+	settings.SMTPPassword = ""
+	settings.QQBotSecret = ""
 	b, err := json.Marshal(settings)
 	if err != nil {
 		return err

@@ -1,4 +1,6 @@
-# RelayHub · 中转站管家
+# 联枢 · RelayHub（中转站管家）
+
+> English version: [README.en.md](README.en.md)
 
 批量管理多个 AI API 中转站（new-api / one-api / sub2api）的本地工具。Go 单二进制 + 内嵌 Web UI，Windows 下使用原生 WebView2 窗口，Linux / macOS 以 Web 服务方式运行。
 
@@ -380,3 +382,75 @@ tools/mocknewapi/      开发用 mock 站点
 - sub2api 的日志字段与 new-api 不同，已按公开字段尽力解析；特殊 fork 可通过域名规则适配。
 - 日志接口关闭或日志保留期很短的站点，历史调用记录可能不完整。
 - macOS 原生窗口暂未接入，Web 服务可用。
+
+---
+
+## 开源协议
+
+本项目以 **MIT License** 发布，全文见 [`LICENSE`](LICENSE)。
+
+简单说：
+
+- ✅ 可以商用、可以修改、可以再发布、可以私有化部署，不需要公开你的修改。
+- ✅ 唯一义务是：再分发时保留版权声明与许可声明。
+- ❌ 不提供任何担保，作者不对使用后果负责。
+
+> 本项目仅用于管理**你本人拥有**的中转站账号。使用者需自行遵守各站点的服务条款与当地法律法规；用于批量注册、撞库、盗号、绕过风控等行为与本项目无关，也不被许可。
+
+### 关于第三方代码
+
+| 范围 | 许可 | 说明 |
+| --- | --- | --- |
+| `web/plaza/`（模型广场 React 子应用） | MIT（New API） | 复制自 New API `features/pricing`，**原始版权归 New API 作者**，再分发时必须保留其版权与许可声明 |
+| `tools/cfsolve/challenge`（Cloudflare 求解器二进制） | 随原作者 | 仓库内不含其源码与许可文件，条款归原作者；介意可分发包中移除，仅影响 Turnstile 后备路径 |
+| Go / 前端依赖 | 各自许可 | 完整清单与署名见 [`THIRD-PARTY.md`](THIRD-PARTY.md) |
+
+---
+
+## 鸣谢与引用
+
+这个项目站在一整片开源生态上，特此致谢。
+
+### 直接来源与接口参考
+
+- **New API**（[`github.com/Calcium-Ion/new-api`](https://github.com/Calcium-Ion/new-api)，MIT）
+  模型广场前端（`web/plaza/`）直接复制自其 `features/pricing` 页面；本站适配器的接口形态、字段语义大量参照它。
+- **one-api**（[`github.com/songquanpeng/one-api`](https://github.com/songquanpeng/one-api)，MIT）
+  中转站 API 形态的起点，整个生态的接口约定几乎都由它而来。
+- **sub2api**
+  提供了另一套日志与额度字段语义，是本项目适配层能做成“双方言”的原因。
+
+### 关键基础设施
+
+- **bogdanfinn/tls-client · utls · fhttp**（BSD-3-Clause）—— 让 Go 也能像真实浏览器一样谈 TLS，是绕开指纹级风控的前提。
+- **go-rod/rod · go-rod/stealth**（MIT）—— 驱动你本机的 Chrome / Edge 完成 Cloudflare / Turnstile，不必打包 Chromium。
+- **modernc.org/sqlite**（BSD-3-Clause）—— 纯 Go SQLite，`CGO_ENABLED=0` 单二进制的成立前提。
+- **jchv/go-webview2**（MIT）—— Windows 下不用 Electron 也能有原生窗口。
+- **golang.org/x/crypto · net · sync · text**（BSD-3-Clause）—— 标准库的延伸。
+
+### 前端
+
+- **React · Vite · TypeScript · Tailwind CSS** —— 模型广场的运行与构建基础。
+- **ECharts**（Apache-2.0）—— 控制台图表。
+- **@tanstack/react-query · zustand · i18next · @base-ui/react · lucide-react · @lobehub/icons** —— 数据、状态、国际化与图标。
+
+### 特别鸣谢
+
+- **Cloudflare 挑战求解器与 profile 作者** —— `tools/cfsolve/` 中的求解器二进制与 `profiles/safari-26-ios` 解算样本，来自这个方向上长期公开的积累；没有它们，“无浏览器环境下的 Turnstile 后备路径”无法实现。
+- **所有提交 issue、复现 bug、写适配规则的人** —— 每一个怪异 fork 的兼容，都是一次具体的问题推动出来的。
+
+### 引用方式
+
+如果这个项目对你的工作有帮助，可以这样引用：
+
+```bibtex
+@misc{lianshu_relayhub,
+  title        = {LianShu (RelayHub): A Local Control Center for AI API Relay Sites},
+  author       = {{LianShu contributors}},
+  year         = {2026},
+  howpublished = {\url{https://github.com/<your-org>/relayhub}},
+  note         = {MIT License}
+}
+```
+
+> 本项目与上述任何上游项目**没有官方关联**，也未获得其背书。上表中项目名称与商标归各自所有者。

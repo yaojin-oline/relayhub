@@ -66,6 +66,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化失败: %v", err)
 	}
+	defer mgr.Close()
 	mgr.MigratePlaintextTokens()
 
 	listener, actualAddr, err := listenWithFallback(*addr)

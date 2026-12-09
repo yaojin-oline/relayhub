@@ -137,6 +137,8 @@ type LogEntry struct {
 }
 
 type Settings struct {
+	NotificationSettings
+
 	CFImpersonate              string   `json:"cf_impersonate"`
 	Proxy                      string   `json:"proxy"`
 	ProxySubscription          string   `json:"proxy_subscription"`
@@ -160,7 +162,10 @@ type Settings struct {
 	PasswordChangeEnabled      bool     `json:"password_change_enabled"`
 	ModelTagRegex              string   `json:"model_tag_regex"`
 	ProfileThreshold           float64  `json:"profile_threshold"`
+	ProfileWarningThreshold    float64  `json:"profile_warning_threshold"`
 	ProfileMinSamples          int      `json:"profile_min_samples"`
+	ProfileBaselineDays        int      `json:"profile_baseline_days"`
+	ProfileTrendWindowDays     int      `json:"profile_trend_window_days"`
 	LogBackfillDays            int      `json:"log_backfill_days"`
 	LogPageSize                int      `json:"log_page_size"`
 	MaxPagesPerSync            int      `json:"max_pages_per_sync"`
@@ -171,6 +176,7 @@ type Settings struct {
 
 func DefaultSettings() Settings {
 	return Settings{
+		NotificationSettings:       DefaultNotificationSettings(),
 		CFImpersonate:              "chrome_131",
 		CaptchaTimeout:             120,
 		RequestTimeout:             30,
@@ -179,8 +185,11 @@ func DefaultSettings() Settings {
 		AutoCheckin:                false,
 		PasswordChangeEnabled:      false,
 		ModelTagRegex:              `^\s*\[([^\]]+)\]\s*(.+?)\s*$`,
-		ProfileThreshold:           1.5,
+		ProfileThreshold:           2.0,
+		ProfileWarningThreshold:    1.3,
 		ProfileMinSamples:          3,
+		ProfileBaselineDays:        7,
+		ProfileTrendWindowDays:     3,
 		LogBackfillDays:            30,
 		LogPageSize:                100,
 		MaxPagesPerSync:            5,
@@ -217,26 +226,36 @@ type ProfileEvent struct {
 	Ratio    float64 `json:"ratio"`
 	Weekend  bool    `json:"weekend"`
 	Accepted bool    `json:"accepted"`
+	Level    string  `json:"level"`
+	Category string  `json:"category"`
 }
 
 type ProfileState struct {
-	Version         int            `json:"version"`
-	BaselineStart   string         `json:"baseline_start"`
-	BaselineEnd     string         `json:"baseline_end"`
-	BaselineWeekday float64        `json:"baseline_weekday"`
-	BaselineWeekend float64        `json:"baseline_weekend"`
-	WeekdayAvg      float64        `json:"weekday_avg"`
-	WeekendAvg      float64        `json:"weekend_avg"`
-	WeekdaySamples  int            `json:"weekday_samples"`
-	WeekendSamples  int            `json:"weekend_samples"`
-	WarmingUp       bool           `json:"warming_up"`
-	AcceptedDays    int            `json:"accepted_days"`
-	RejectedDays    int            `json:"rejected_days"`
-	UpdatedAt       string         `json:"updated_at"`
-	Events          []ProfileEvent `json:"events"`
-	Recent7Actual   float64        `json:"recent_7_actual"`
-	Recent7Expected float64        `json:"recent_7_expected"`
-	Threshold       float64        `json:"threshold"`
+	Version            int            `json:"version"`
+	BaselineStart      string         `json:"baseline_start"`
+	BaselineEnd        string         `json:"baseline_end"`
+	BaselineWeekday    float64        `json:"baseline_weekday"`
+	BaselineWeekend    float64        `json:"baseline_weekend"`
+	BaselineStdDev     float64        `json:"baseline_std_dev"`
+	BaselineVolatile   bool           `json:"baseline_volatile"`
+	WeekdayAvg         float64        `json:"weekday_avg"`
+	WeekendAvg         float64        `json:"weekend_avg"`
+	WeekdaySamples     int            `json:"weekday_samples"`
+	WeekendSamples     int            `json:"weekend_samples"`
+	WarmingUp          bool           `json:"warming_up"`
+	AcceptedDays       int            `json:"accepted_days"`
+	RejectedDays       int            `json:"rejected_days"`
+	WarningDays        int            `json:"warning_days"`
+	UpdatedAt          string         `json:"updated_at"`
+	Events             []ProfileEvent `json:"events"`
+	Recent7Actual      float64        `json:"recent_7_actual"`
+	Recent7Expected    float64        `json:"recent_7_expected"`
+	Threshold          float64        `json:"threshold"`
+	WarningThreshold   float64        `json:"warning_threshold"`
+	TrendDetected      bool           `json:"trend_detected"`
+	TrendDirection     string         `json:"trend_direction"`
+	ConsecutiveTrendUp int            `json:"consecutive_trend_up"`
+	ConsecutiveTrendDn int            `json:"consecutive_trend_dn"`
 }
 
 func LocalDay(t time.Time) string {

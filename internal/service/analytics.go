@@ -320,13 +320,31 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	settings := m.Settings()
 	threshold := settings.ProfileThreshold
 	if threshold <= 0 {
-		threshold = 1.5
+		threshold = 2.0
+	}
+	warningThreshold := settings.ProfileWarningThreshold
+	if warningThreshold <= 0 || warningThreshold >= threshold {
+		warningThreshold = 1.3
 	}
 	minSamples := settings.ProfileMinSamples
 	if minSamples <= 0 {
 		minSamples = 3
 	}
-	state := model.ProfileState{Version: 1, Threshold: threshold, UpdatedAt: store.NowISO()}
+	baselineDays := settings.ProfileBaselineDays
+	if baselineDays <= 0 {
+		baselineDays = 7
+	}
+	trendWindow := settings.ProfileTrendWindowDays
+	if trendWindow <= 0 {
+		trendWindow = 3
+	}
+
+	state := model.ProfileState{
+		Version:          2,
+		Threshold:        threshold,
+		WarningThreshold: warningThreshold,
+		UpdatedAt:        store.NowISO(),
+	}
 	if len(all) == 0 {
 		state.WarmingUp = true
 		return state, nil, all, nil
@@ -343,7 +361,7 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	for d := start; !d.After(last); d = d.AddDate(0, 0, 1) {
 		days = append(days, d.Format("2006-01-02"))
 	}
-	baselineEnd := start.AddDate(0, 0, 6)
+	baselineEnd := start.AddDate(0, 0, baselineDays-1)
 	if baselineEnd.After(last) {
 		baselineEnd = last
 		state.WarmingUp = true
@@ -353,17 +371,17 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 
 	var weekdaySum, weekendSum float64
 	var weekdayN, weekendN int
+	var baselineCosts []float64
 	for _, day := range days {
 		t := model.DayStart(day)
 		if t.After(baselineEnd) {
 			break
 		}
 		if !observed[day] {
-			// A missing daily_stats row means the log sync did not cover this
-			// day. Treating it as zero usage would corrupt the baseline.
 			continue
 		}
 		cost := costByDay[day]
+		baselineCosts = append(baselineCosts, cost)
 		if isWeekend(t) {
 			weekendSum += cost
 			weekendN++
@@ -378,6 +396,16 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	if weekendN > 0 {
 		state.BaselineWeekend = weekendSum / float64(weekendN)
 	}
+
+	if len(baselineCosts) > 1 {
+		state.BaselineStdDev = stdDev(baselineCosts)
+		avgBaseline := (weekdaySum + weekendSum) / float64(weekdayN+weekendN)
+		if avgBaseline > 0 {
+			cv := state.BaselineStdDev / avgBaseline
+			state.BaselineVolatile = cv > 0.5
+		}
+	}
+
 	state.WeekdayAvg = state.BaselineWeekday
 	state.WeekendAvg = state.BaselineWeekend
 	state.WeekdaySamples = weekdayN
@@ -387,7 +415,8 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	}
 
 	var out []ProfileDay
-	for _, day := range days {
+	var recentTrends []float64
+	for i, day := range days {
 		t := model.DayStart(day)
 		weekend := isWeekend(t)
 		cost, hasData := costByDay[day]
@@ -402,6 +431,9 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 			if weekend {
 				expected = state.BaselineWeekend
 			}
+			if expected == 0 && len(baselineCosts) > 0 {
+				expected = estimateMissing(costByDay, days[:i+1], weekend)
+			}
 			out = append(out, ProfileDay{
 				Day: day, Cost: round2(cost), Expected: round2(expected),
 				Ratio: ratioOf(cost, expected), Weekend: weekend, Accepted: true, Baseline: true,
@@ -412,38 +444,96 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 		if weekend {
 			expected = state.WeekendAvg
 		}
-		accepted := true
+		if expected == 0 {
+			expected = estimateMissing(costByDay, days[:i+1], weekend)
+		}
+
 		ratio := 0.0
+		level := "normal"
+		accepted := true
+		category := ""
 		if expected > 0 {
 			ratio = math.Abs(cost-expected) / expected
-			accepted = ratio <= threshold
+			if ratio > threshold {
+				accepted = false
+				level = "critical"
+				if cost > expected {
+					category = "spike"
+				} else {
+					category = "drop"
+				}
+			} else if ratio > warningThreshold {
+				level = "warning"
+				if cost > expected {
+					category = "elevated"
+				} else {
+					category = "below_expected"
+				}
+			}
 		}
+
+		recentTrends = append(recentTrends, cost-expected)
+		if len(recentTrends) > trendWindow {
+			recentTrends = recentTrends[1:]
+		}
+
+		if len(recentTrends) == trendWindow {
+			trendDir := detectTrend(recentTrends)
+			if trendDir == "up" {
+				state.ConsecutiveTrendUp++
+				state.ConsecutiveTrendDn = 0
+				if state.ConsecutiveTrendUp >= trendWindow && category == "" {
+					category = "trend_up"
+					state.TrendDetected = true
+					state.TrendDirection = "up"
+				}
+			} else if trendDir == "down" {
+				state.ConsecutiveTrendDn++
+				state.ConsecutiveTrendUp = 0
+				if state.ConsecutiveTrendDn >= trendWindow && category == "" {
+					category = "trend_down"
+					state.TrendDetected = true
+					state.TrendDirection = "down"
+				}
+			} else {
+				state.ConsecutiveTrendUp = 0
+				state.ConsecutiveTrendDn = 0
+			}
+		}
+
 		if accepted {
 			state.AcceptedDays++
+			fastAdapt := (state.ConsecutiveTrendUp >= trendWindow || state.ConsecutiveTrendDn >= trendWindow)
 			if weekend {
 				state.WeekendSamples++
-				state.WeekendAvg = ewma(state.WeekendAvg, cost, state.WeekendSamples)
+				alpha := ewmaAlpha(state.WeekendSamples, fastAdapt)
+				state.WeekendAvg = state.WeekendAvg + alpha*(cost-state.WeekendAvg)
 			} else {
 				state.WeekdaySamples++
-				state.WeekdayAvg = ewma(state.WeekdayAvg, cost, state.WeekdaySamples)
+				alpha := ewmaAlpha(state.WeekdaySamples, fastAdapt)
+				state.WeekdayAvg = state.WeekdayAvg + alpha*(cost-state.WeekdayAvg)
 			}
 		} else {
 			state.RejectedDays++
 		}
+		if level == "warning" {
+			state.WarningDays++
+		}
+
 		state.Events = append(state.Events, model.ProfileEvent{
 			Day: day, Actual: round2(cost), Expected: round2(expected), Ratio: round2(ratio),
-			Weekend: weekend, Accepted: accepted,
+			Weekend: weekend, Accepted: accepted, Level: level, Category: category,
 		})
 		out = append(out, ProfileDay{
 			Day: day, Cost: round2(cost), Expected: round2(expected),
 			Ratio: round2(ratio), Weekend: weekend, Accepted: accepted,
 		})
 	}
-	// Keep the latest 180 events in the response.
+
 	if len(state.Events) > 180 {
 		state.Events = state.Events[len(state.Events)-180:]
 	}
-	// Recent 7 days actual vs expected, excluding days with no log coverage.
+
 	cutoff := last.AddDate(0, 0, -6)
 	for _, row := range out {
 		if row.NoData {
@@ -460,8 +550,12 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	state.WeekendAvg = round2(state.WeekendAvg)
 	state.BaselineWeekday = round2(state.BaselineWeekday)
 	state.BaselineWeekend = round2(state.BaselineWeekend)
+	state.BaselineStdDev = round2(state.BaselineStdDev)
 	state.Recent7Actual = round2(state.Recent7Actual)
 	state.Recent7Expected = round2(state.Recent7Expected)
+	if m.notifications != nil {
+		m.notifications.publish(state)
+	}
 	return state, out, all, nil
 }
 
@@ -477,15 +571,81 @@ func ratioOf(actual, expected float64) float64 {
 	return math.Abs(actual-expected) / expected
 }
 
-func ewma(avg, sample float64, n int) float64 {
+func ewmaAlpha(n int, fastAdapt bool) float64 {
 	if n <= 1 {
-		return sample
+		return 1.0
 	}
 	alpha := 1.0 / float64(n)
 	if alpha < 0.05 {
 		alpha = 0.05
 	}
-	return avg + alpha*(sample-avg)
+	if fastAdapt {
+		alpha *= 3
+		if alpha > 0.3 {
+			alpha = 0.3
+		}
+	}
+	return alpha
+}
+
+func stdDev(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, v := range values {
+		sum += v
+	}
+	mean := sum / float64(len(values))
+	variance := 0.0
+	for _, v := range values {
+		diff := v - mean
+		variance += diff * diff
+	}
+	variance /= float64(len(values))
+	return math.Sqrt(variance)
+}
+
+func detectTrend(diffs []float64) string {
+	if len(diffs) < 2 {
+		return "stable"
+	}
+	allPositive := true
+	allNegative := true
+	for _, d := range diffs {
+		if d <= 0 {
+			allPositive = false
+		}
+		if d >= 0 {
+			allNegative = false
+		}
+	}
+	if allPositive {
+		return "up"
+	}
+	if allNegative {
+		return "down"
+	}
+	return "stable"
+}
+
+func estimateMissing(costByDay map[string]float64, days []string, weekend bool) float64 {
+	sum := 0.0
+	count := 0
+	for _, day := range days {
+		t := model.DayStart(day)
+		if isWeekend(t) != weekend {
+			continue
+		}
+		if cost, ok := costByDay[day]; ok {
+			sum += cost
+			count++
+		}
+	}
+	if count == 0 {
+		return 0
+	}
+	return sum / float64(count)
 }
 
 func (m *Manager) Analysis() (*Analysis, error) {
@@ -650,6 +810,19 @@ type ModelPerf struct {
 	AvgTps          *float64 `json:"avg_tps,omitempty"`
 	AvgLatencyMs24h *int64   `json:"avg_latency_ms_24h,omitempty"`
 	AvgTps24h       *float64 `json:"avg_tps_24h,omitempty"`
+	P50LatencyMs    *int64   `json:"p50_latency_ms,omitempty"`
+	P95LatencyMs    *int64   `json:"p95_latency_ms,omitempty"`
+	BestSite        *int64   `json:"best_site,omitempty"`
+}
+
+// siteWeight 计算站点权重，用于聚合算法
+type siteWeight struct {
+	siteID      int64
+	requests    int64   // 该站点该模型的请求数
+	weight      float64 // 综合权重
+	isTopSite   bool    // 是否为用户常用站点
+	isTopModel  bool    // 是否为该模型常用站点
+	reliability float64 // 可靠性评分（有数据则为1，否则为0）
 }
 
 type usagePerfAgg struct {
@@ -710,6 +883,219 @@ func (a *usagePerfAgg) derivedValues() (avgOut *int64, lat30d *int64, tps30d *fl
 		tps24h = &v
 	}
 	return
+}
+
+// computeSiteWeights 计算每个站点在该模型上的权重
+// totalSiteRequests: 每个站点在全平台的总请求数（用于识别用户常用站点）
+// modelSiteRequests: 每个站点在该模型上的请求数（用于识别模型常用站点）
+func computeSiteWeights(totalSiteRequests map[int64]int64, modelSiteRequests map[int64]int64, topN int) []siteWeight {
+	if topN <= 0 {
+		topN = 3
+	}
+
+	// 找出用户最常用的站点（全局）
+	type siteReq struct {
+		siteID   int64
+		requests int64
+	}
+	totalList := make([]siteReq, 0, len(totalSiteRequests))
+	for sid, req := range totalSiteRequests {
+		totalList = append(totalList, siteReq{siteID: sid, requests: req})
+	}
+	sort.Slice(totalList, func(i, j int) bool {
+		return totalList[i].requests > totalList[j].requests
+	})
+	topSites := map[int64]bool{}
+	for i := 0; i < topN && i < len(totalList); i++ {
+		topSites[totalList[i].siteID] = true
+	}
+
+	// 找出该模型最常用的站点
+	modelList := make([]siteReq, 0, len(modelSiteRequests))
+	for sid, req := range modelSiteRequests {
+		modelList = append(modelList, siteReq{siteID: sid, requests: req})
+	}
+	sort.Slice(modelList, func(i, j int) bool {
+		return modelList[i].requests > modelList[j].requests
+	})
+	topModelSites := map[int64]bool{}
+	for i := 0; i < topN && i < len(modelList); i++ {
+		topModelSites[modelList[i].siteID] = true
+	}
+
+	// 计算每个站点的权重
+	totalReqs := int64(0)
+	for _, req := range modelSiteRequests {
+		totalReqs += req
+	}
+
+	weights := make([]siteWeight, 0, len(modelSiteRequests))
+	for sid, req := range modelSiteRequests {
+		w := siteWeight{
+			siteID:      sid,
+			requests:    req,
+			isTopSite:   topSites[sid],
+			isTopModel:  topModelSites[sid],
+			reliability: 1.0, // 有数据即为可靠
+		}
+
+		// 基础权重：该站点在该模型上的请求数占比
+		if totalReqs > 0 {
+			w.weight = float64(req) / float64(totalReqs)
+		}
+
+		// 权重加成：用户常用站点 +30%
+		if w.isTopSite {
+			w.weight *= 1.3
+		}
+
+		// 权重加成：模型常用站点 +20%
+		if w.isTopModel {
+			w.weight *= 1.2
+		}
+
+		weights = append(weights, w)
+	}
+
+	// 归一化权重
+	totalWeight := 0.0
+	for _, w := range weights {
+		totalWeight += w.weight
+	}
+	if totalWeight > 0 {
+		for i := range weights {
+			weights[i].weight /= totalWeight
+		}
+	}
+
+	return weights
+}
+
+// aggregatePerf 聚合多个站点的性能指标
+// weights: 各站点权重
+// sitePerfs: 各站点性能数据
+func aggregatePerf(weights []siteWeight, sitePerfs map[int64]*usagePerfAgg) *ModelPerf {
+	if len(weights) == 0 {
+		return nil
+	}
+
+	perf := &ModelPerf{
+		ActiveSites: len(weights),
+	}
+
+	// 聚合请求数（总和）
+	var maxLastUsed int64
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil {
+			perf.Requests30d += sp.requests30d
+			if sp.lastUsedAt > maxLastUsed {
+				maxLastUsed = sp.lastUsedAt
+			}
+		}
+	}
+	perf.LastUsedAt = maxLastUsed
+
+	// 聚合平均输出tokens（加权平均）
+	var compTokensSum, compWeightSum float64
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil && sp.compSamples30d > 0 {
+			avgComp := float64(sp.compTokens30d) / float64(sp.compSamples30d)
+			compTokensSum += avgComp * w.weight
+			compWeightSum += w.weight
+		}
+	}
+	if compWeightSum > 0 {
+		v := int64(math.Round(compTokensSum / compWeightSum))
+		perf.AvgOutputTokens = &v
+	}
+
+	// 聚合30天延迟（加权平均）
+	var lat30dSum, lat30dWeight float64
+	latValues30d := make([]int64, 0, len(weights))
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil && sp.latSamples30d > 0 {
+			avgLat := float64(sp.latSumMs30d) / float64(sp.latSamples30d)
+			lat30dSum += avgLat * w.weight
+			lat30dWeight += w.weight
+			latValues30d = append(latValues30d, int64(math.Round(avgLat)))
+		}
+	}
+	if lat30dWeight > 0 {
+		v := int64(math.Round(lat30dSum / lat30dWeight))
+		perf.AvgLatencyMs = &v
+	}
+
+	// 计算P50和P95延迟
+	if len(latValues30d) > 0 {
+		sort.Slice(latValues30d, func(i, j int) bool {
+			return latValues30d[i] < latValues30d[j]
+		})
+		p50Idx := len(latValues30d) / 2
+		p95Idx := int(math.Ceil(float64(len(latValues30d))*0.95)) - 1
+		if p95Idx >= len(latValues30d) {
+			p95Idx = len(latValues30d) - 1
+		}
+		perf.P50LatencyMs = &latValues30d[p50Idx]
+		perf.P95LatencyMs = &latValues30d[p95Idx]
+	}
+
+	// 聚合30天TPS（加权调和平均更合理，但这里用加权平均）
+	var tps30dSum, tps30dWeight float64
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil && sp.tpsTokens30d > 0 && sp.tpsGenMs30d > 0 {
+			tps := float64(sp.tpsTokens30d) / (float64(sp.tpsGenMs30d) / 1000.0)
+			tps30dSum += tps * w.weight
+			tps30dWeight += w.weight
+		}
+	}
+	if tps30dWeight > 0 {
+		v := math.Round((tps30dSum/tps30dWeight)*100) / 100
+		perf.AvgTps = &v
+	}
+
+	// 聚合24小时延迟（加权平均，但权重更偏向24小时数据）
+	var lat24hSum, lat24hWeight float64
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil && sp.latSamples24h > 0 {
+			avgLat := float64(sp.latSumMs24h) / float64(sp.latSamples24h)
+			// 24小时数据更新鲜，权重 x1.5
+			weight24h := w.weight * 1.5
+			lat24hSum += avgLat * weight24h
+			lat24hWeight += weight24h
+		}
+	}
+	if lat24hWeight > 0 {
+		v := int64(math.Round(lat24hSum / lat24hWeight))
+		perf.AvgLatencyMs24h = &v
+	}
+
+	// 聚合24小时TPS
+	var tps24hSum, tps24hWeight float64
+	var bestTps float64
+	var bestSite int64
+	for _, w := range weights {
+		if sp := sitePerfs[w.siteID]; sp != nil && sp.tpsTokens24h > 0 && sp.tpsGenMs24h > 0 {
+			tps := float64(sp.tpsTokens24h) / (float64(sp.tpsGenMs24h) / 1000.0)
+			weight24h := w.weight * 1.5
+			tps24hSum += tps * weight24h
+			tps24hWeight += weight24h
+
+			// 找出TPS最佳的站点
+			if tps > bestTps {
+				bestTps = tps
+				bestSite = w.siteID
+			}
+		}
+	}
+	if tps24hWeight > 0 {
+		v := math.Round((tps24hSum/tps24hWeight)*100) / 100
+		perf.AvgTps24h = &v
+	}
+	if bestSite > 0 {
+		perf.BestSite = &bestSite
+	}
+
+	return perf
 }
 
 type PlazaPricingModel struct {
@@ -779,6 +1165,12 @@ func (m *Manager) PlazaPricing() (*PlazaPricing, error) {
 	modelPerfMap := map[string]*usagePerfAgg{}
 	sitePerfMap := map[siteModelKey]*usagePerfAgg{}
 	since30d := time.Now().AddDate(0, 0, -30).Unix()
+
+	// 统计全局站点请求数（用于识别用户常用站点）
+	totalSiteRequests := map[int64]int64{}
+	// 统计每个模型在每个站点的请求数（用于权重计算）
+	modelSiteRequestsMap := map[string]map[int64]int64{}
+
 	if perfRows, perfErr := m.store.ModelPerfStats(since30d); perfErr == nil {
 		for _, pr := range perfRows {
 			baseName, _ := applyTag(re, pr.Model)
@@ -803,6 +1195,15 @@ func (m *Manager) PlazaPricing() (*PlazaPricing, error) {
 				sitePerfMap[sKey] = sp
 			}
 			sp.add(pr)
+
+			// 统计全局请求数
+			totalSiteRequests[pr.SiteID] += pr.Requests30d
+
+			// 统计每个模型的站点请求数
+			if modelSiteRequestsMap[mKey] == nil {
+				modelSiteRequestsMap[mKey] = map[int64]int64{}
+			}
+			modelSiteRequestsMap[mKey][pr.SiteID] += pr.Requests30d
 		}
 	}
 
@@ -1042,8 +1443,26 @@ func (m *Manager) PlazaPricing() (*PlazaPricing, error) {
 		if len(endpoints) == 0 {
 			endpoints = []string{"openai"}
 		}
+
+		// 使用聚合算法计算性能指标
 		var perf *ModelPerf
-		if mp := modelPerfMap[g.key]; mp != nil && (mp.requests30d > 0 || mp.lastUsedAt > 0) {
+		modelSiteReqs := modelSiteRequestsMap[g.key]
+		if len(modelSiteReqs) > 0 {
+			// 计算站点权重（Top 3）
+			weights := computeSiteWeights(totalSiteRequests, modelSiteReqs, 3)
+
+			// 构建站点性能数据映射
+			sitePerfsForModel := map[int64]*usagePerfAgg{}
+			for _, w := range weights {
+				if sp := sitePerfMap[siteModelKey{siteID: w.siteID, modelKey: g.key}]; sp != nil {
+					sitePerfsForModel[w.siteID] = sp
+				}
+			}
+
+			// 聚合性能指标
+			perf = aggregatePerf(weights, sitePerfsForModel)
+		} else if mp := modelPerfMap[g.key]; mp != nil && (mp.requests30d > 0 || mp.lastUsedAt > 0) {
+			// 回退到旧逻辑（无聚合）
 			avgOut, lat30d, tps30d, lat24h, tps24h := mp.derivedValues()
 			perf = &ModelPerf{
 				Requests30d:     mp.requests30d,
