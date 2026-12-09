@@ -704,7 +704,7 @@ function AuthSection() {
             {t('header instead.')}
           </p>
           <p className='text-muted-foreground'>
-            请在对应中转站点的令牌管理页面生成 API Key；RelayHub 仅聚合比价与遥测状态，不直接代理推理流量。
+            请在对应中转站点的令牌管理页面生成 API Key；联枢仅聚合比价与遥测状态，不直接代理推理流量。
           </p>
         </div>
       </div>

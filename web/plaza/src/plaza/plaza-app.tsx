@@ -33,7 +33,7 @@ export function PlazaApp() {
     document.documentElement.classList.toggle('dark', isDark)
     const themeMeta = document.querySelector('meta[name="theme-color"]')
     if (themeMeta) {
-      themeMeta.setAttribute('content', isDark ? '#09090b' : '#fbfaf6')
+      themeMeta.setAttribute('content', isDark ? '#09090B' : '#FAFAFA')
     }
     try {
       localStorage.setItem('rh-plaza-theme', isDark ? 'dark' : 'light')
@@ -140,7 +140,7 @@ export function PlazaApp() {
           </div>
 
             <footer className='border-border-subtle text-subtle-foreground mx-auto w-full max-w-[1680px] border-t px-4 py-6 text-center text-xs sm:px-7'>
-              跨站模型比价 · 数据来自 RelayHub 已同步的中转站
+              跨站模型比价 · 数据来自联枢已同步的中转站
             </footer>
           </main>
         </PlazaNavigationShell>

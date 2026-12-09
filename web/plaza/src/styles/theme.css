@@ -100,10 +100,10 @@ For commercial licensing, please contact support@quantumnous.com
   --app-header-height: 3.5rem;
   --app-rev: '2k6e8r7p';
   --font-ui-sans:
-    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    system-ui, sans-serif;
+    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-ui-mono:
-    'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+    'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
   --font-body: var(--font-ui-sans);
 
   /* Motion curves (Emil Kowalski design engineering tokens) */
@@ -113,19 +113,19 @@ For commercial licensing, please contact support@quantumnous.com
 
   /* Light theme tokens — Milky White (WCAG AA+ contrast) */
   color-scheme: light;
-  --background: #fbfaf6;
-  --foreground: #181715;
-  --card: #fffefb;
-  --card-foreground: #181715;
-  --popover: #fffefb;
-  --popover-foreground: #181715;
-  --primary: #1e40af;
-  --primary-foreground: #fbfaf6;
-  --secondary: #f4f2ec;
+  --background: #fafafa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
   --secondary-foreground: #1c1917;
-  --muted: #f4f2ec;
-  --muted-foreground: #57534e;
-  --subtle-foreground: #6e6861;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --subtle-foreground: #71717a;
   --accent: rgba(30, 64, 175, 0.1);
   --accent-foreground: #181715;
   --destructive: #dc2626;
@@ -164,7 +164,7 @@ For commercial licensing, please contact support@quantumnous.com
   --overview-accent-2: #57534e;
   --overview-accent-3: #6d28d9;
 
-  --sidebar: #f6f5f0;
+  --sidebar: #ffffff;
   --sidebar-foreground: #181715;
   --sidebar-primary: #1e40af;
   --sidebar-primary-foreground: #fbfaf6;
@@ -175,8 +175,8 @@ For commercial licensing, please contact support@quantumnous.com
 
   --skeleton-base: rgba(28, 25, 23, 0.075);
   --skeleton-highlight: rgba(28, 25, 23, 0.13);
-  --table-row: #fffefb;
-  --table-header: #f4f2ec;
+  --table-row: #ffffff;
+  --table-header: #fafafa;
   --table-header-hover: #ebe8e0;
   --table-row-hover: rgba(28, 25, 23, 0.025);
   --table-disabled: rgba(28, 25, 23, 0.03);
@@ -188,11 +188,11 @@ For commercial licensing, please contact support@quantumnous.com
   color-scheme: dark;
   --background: #09090b;
   --foreground: #f4f4f5;
-  --card: #121216;
+  --card: #111113;
   --card-foreground: #f4f4f5;
   --popover: #16161b;
   --popover-foreground: #f4f4f5;
-  --primary: #1d4ed8;
+  --primary: #2563eb;
   --primary-foreground: #f8fafc;
   --secondary: #18181d;
   --secondary-foreground: #f4f4f5;
@@ -236,7 +236,7 @@ For commercial licensing, please contact support@quantumnous.com
   --overview-accent-2: #52525b;
   --overview-accent-3: #8b5cf6;
 
-  --sidebar: #0d0d10;
+  --sidebar: #0b0b0d;
   --sidebar-foreground: #f4f4f5;
   --sidebar-primary: #1d4ed8;
   --sidebar-primary-foreground: #f8fafc;

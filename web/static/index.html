@@ -3,35 +3,50 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#09090b">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#09090B">
   <title>联枢 · 中转站管家</title>
   <script>
-    try {
-      if (localStorage.getItem('rh-shell-sidebar-collapsed-v1') === '1') {
-        document.documentElement.classList.add('rh-sidebar-collapsed');
-      }
-    } catch (e) {}
+    (function () {
+      try {
+        var theme = localStorage.getItem('rh-plaza-theme');
+        var isLight = theme === 'light';
+        document.documentElement.classList.toggle('dark', !isLight);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', isLight ? '#FAFAFA' : '#09090B');
+        if (localStorage.getItem('rh-shell-sidebar-collapsed-v1') === '1') {
+          document.documentElement.classList.add('rh-sidebar-collapsed');
+        }
+        var reduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced || sessionStorage.getItem('ls-splash-shown-v1') === '1') {
+          document.documentElement.classList.add('ls-splash-skip');
+        }
+      } catch (e) {}
+    })();
   </script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0d10'/%3E%3Cg transform='rotate(-15 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2360A5FA'/%3E%3C/g%3E%3Cg transform='rotate(105 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%23F4F4F5'/%3E%3C/g%3E%3Cg transform='rotate(225 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2371717A'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='4' fill='%23F4F4F5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090B'/%3E%3Cg transform='rotate(-15 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2360A5FA'/%3E%3C/g%3E%3Cg transform='rotate(105 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%23F4F4F5'/%3E%3C/g%3E%3Cg transform='rotate(225 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2371717A'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='4' fill='%23F4F4F5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/shell.css">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<!-- 联枢 (LianShu) 开场唤起动画 · 预设：极简聚能 -->
-<div id="ls-splash" aria-hidden="true">
+<!-- 联枢 (LianShu) 开场唤起动画 · 预设：极简聚能（仅单次会话冷启动播放，避免滥用） -->
+<div id="ls-splash" role="presentation" aria-hidden="true">
   <div class="ls-ambient"></div>
   <div class="ls-unit">
     <div class="ls-stage">
       <div class="ls-halo ls-halo-1"></div>
-      <div class="ls-halo ls-halo-2"></div>
       <svg class="ls-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="96" height="96">
         <g class="ls-rotor">
-          <g transform="rotate(-15 32 32)"><g class="ls-blade ls-b1"><path class="ls-accent" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
-          <g transform="rotate(105 32 32)"><g class="ls-blade ls-b2"><path class="ls-primary" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
-          <g transform="rotate(225 32 32)"><g class="ls-blade ls-b3"><path class="ls-muted" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
+          <g transform="rotate(-15 32 32)"><g class="ls-blade ls-b1"><path class="ls-fill-accent" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
+          <g transform="rotate(105 32 32)"><g class="ls-blade ls-b2"><path class="ls-fill-primary" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
+          <g transform="rotate(225 32 32)"><g class="ls-blade ls-b3"><path class="ls-fill-muted" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g></g>
         </g>
-        <circle class="ls-core ls-primary" cx="32" cy="32" r="4"/>
+        <circle class="ls-core ls-fill-primary" cx="32" cy="32" r="4"/>
       </svg>
     </div>
     <div class="ls-wordmark">
@@ -41,72 +56,15 @@
   </div>
 </div>
 
-<style>
-  :root {
-    --ls-bg: #FAFAFA; --ls-glow: rgba(37, 99, 235, 0.11); --ls-ring: rgba(37, 99, 235, 0.35);
-    --ls-accent: #2563EB; --ls-primary: #18181B; --ls-muted: #A1A1AA; --ls-sub: #71717A;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --ls-bg: #09090B; --ls-glow: rgba(96, 165, 250, 0.14); --ls-ring: rgba(96, 165, 250, 0.38);
-      --ls-accent: #60A5FA; --ls-primary: #F4F4F5; --ls-muted: #71717A; --ls-sub: #71717A;
-    }
-  }
-  #ls-splash {
-    position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
-    background: var(--ls-bg); overflow: hidden; user-select: none;
-  }
-  .ls-ambient {
-    position: absolute; width: 340px; height: 340px; border-radius: 50%;
-    background: radial-gradient(circle, var(--ls-glow) 0%, transparent 70%); filter: blur(18px); opacity: 0;
-  }
-  .ls-unit { display: flex; flex-direction: column; align-items: center; }
-  .ls-stage { position: relative; width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; }
-  .ls-halo { position: absolute; inset: 8px; border-radius: 50%; border: 1.5px solid var(--ls-ring); opacity: 0; }
-  .ls-svg { overflow: visible; }
-  .ls-rotor, .ls-blade, .ls-core { transform-origin: 32px 32px; }
-  .ls-accent { fill: var(--ls-accent); }
-  .ls-primary { fill: var(--ls-primary); }
-  .ls-muted { fill: var(--ls-muted); }
-  .ls-wordmark { margin-top: 20px; text-align: center; font-family: Inter, "PingFang SC", sans-serif; }
-  .ls-title { font-size: 22px; font-weight: 700; letter-spacing: 0.16em; padding-left: 0.16em; color: var(--ls-primary); }
-  .ls-sub { margin-top: 6px; font-family: monospace; font-size: 10px; letter-spacing: 0.28em; padding-left: 0.28em; color: var(--ls-sub); }
-
-  .ls-ambient { animation: lsAmbient 900ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards; }
-  .ls-core { opacity: 0; animation: lsCorePop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) 0ms forwards; }
-  .ls-halo-1 { animation: lsHalo 780ms cubic-bezier(0.16, 1, 0.3, 1) 90ms forwards; }
-  .ls-rotor { animation: lsRotor 860ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both; }
-  .ls-b1 { opacity: 0; animation: lsBladeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards; }
-  .ls-b2 { opacity: 0; animation: lsBladeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 205ms forwards; }
-  .ls-b3 { opacity: 0; animation: lsBladeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 290ms forwards; }
-  .ls-wordmark { opacity: 0; animation: lsWordmark 520ms cubic-bezier(0.22, 1, 0.36, 1) 680ms forwards; }
-  .ls-unit { animation: lsSlideUpExit 540ms cubic-bezier(0.65, 0, 0.35, 1) 1580ms forwards; }
-  #ls-splash { animation: lsBackdropOut 420ms ease-out 1780ms forwards; }
-  @keyframes lsRotor { 0% { transform: rotate(-140deg); } 100% { transform: rotate(0deg); } }
-  @keyframes lsCorePop { 0% { opacity: 0; transform: scale(0); } 65% { opacity: 1; transform: scale(1.22); } 100% { opacity: 1; transform: scale(1); } }
-  @keyframes lsAmbient { 0% { opacity: 0; transform: scale(0.7); } 100% { opacity: 0.85; transform: scale(1); } }
-  @keyframes lsHalo { 0% { opacity: 0; transform: scale(0.55); } 25% { opacity: 0.75; } 100% { opacity: 0; transform: scale(1.55); } }
-  @keyframes lsBladeIn { 0% { opacity: 0; transform: translate(8px, -10px) scale(0.72); } 100% { opacity: 1; transform: translate(0, 0) scale(1); } }
-  @keyframes lsWordmark { 0% { opacity: 0; transform: translateY(12px); } 100% { opacity: 1; transform: translateY(0); } }
-  @keyframes lsSlideUpExit { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-64px) scale(0.95); } }
-  @keyframes lsBackdropOut { 0% { opacity: 1; } 100% { opacity: 0; } }
-</style>
-
-<script>
-  // 动画结束后自动移除开屏 DOM 节点
-  const splashEl = document.getElementById('ls-splash');
-  splashEl?.addEventListener('animationend', (e) => {
-    if (e.target === splashEl) splashEl.remove();
-  });
-</script>
-
-<div id="app" class="rh-app">
+<div id="app" class="rh-app ls-app-handoff">
   <div id="rhShellHost" class="rh-shell-host"></div>
 
   <main class="rh-main" id="rhMain">
     <header class="rh-topbar">
       <div class="rh-topbar-leading">
-        <button type="button" class="rh-burger-btn" id="rhBurgerBtn" aria-label="切换侧边栏" aria-expanded="true" aria-controls="rhSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <button type="button" class="rh-burger-btn" id="rhBurgerBtn" aria-label="切换侧边栏" aria-expanded="true" aria-controls="rhSidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
         <div class="rh-topbar-titles">
           <h1 class="rh-page-title" id="pageTitle">仪表盘</h1>
           <p class="rh-page-sub" id="pageSub">聚合所有中转站的余额、消耗与模型价格</p>
@@ -117,6 +75,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
           <span>刷新</span>
         </button>
+        <button type="button" class="rh-btn icon" id="themeToggleBtn" aria-label="切换明暗主题" title="切换明暗主题"></button>
         <button type="button" class="rh-btn accent" id="syncAllBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0113.66-5.66L20 8"/><path d="M20 4v4h-4M20 12a8 8 0 01-13.66 5.66L4 16"/><path d="M4 20v-4h4"/></svg>
           <span>同步全部</span>
@@ -132,6 +91,48 @@
 <div id="popoverRoot"></div>
 <div id="toastRoot" aria-live="polite" aria-atomic="false"></div>
 
+<script>
+  (function () {
+    var splash = document.getElementById('ls-splash');
+    var app = document.getElementById('app');
+    if (!splash) {
+      if (app) app.classList.add('ls-revealed');
+      return;
+    }
+    var skipped = document.documentElement.classList.contains('ls-splash-skip');
+    var finished = false;
+    function finishSplash() {
+      if (finished) return;
+      finished = true;
+      if (app) app.classList.add('ls-revealed');
+      if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+    }
+    if (skipped) {
+      finishSplash();
+      return;
+    }
+    try {
+      sessionStorage.setItem('ls-splash-shown-v1', '1');
+    } catch (e) {}
+    var revealTimer = window.setTimeout(function () {
+      if (app) app.classList.add('ls-revealed');
+      if (splash) splash.style.pointerEvents = 'none';
+    }, 1720);
+    var fallbackTimer = window.setTimeout(finishSplash, 2350);
+    splash.addEventListener('animationend', function (e) {
+      if (e.target === splash) {
+        window.clearTimeout(revealTimer);
+        window.clearTimeout(fallbackTimer);
+        finishSplash();
+      }
+    });
+    splash.addEventListener('click', function () {
+      window.clearTimeout(revealTimer);
+      window.clearTimeout(fallbackTimer);
+      finishSplash();
+    });
+  })();
+</script>
 <script src="/static/shell.js" defer></script>
 <script src="/static/app.js" defer></script>
 </body>

@@ -262,13 +262,15 @@
       '<a class="rh-brand-link" href="/#/dashboard" data-route="dashboard" data-brand-link="true">' +
       '<div class="rh-brand-mark" aria-hidden="true">' +
       '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">' +
-      '<g transform="rotate(-15 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#60A5FA"/></g>' +
-      '<g transform="rotate(105 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#F4F4F5"/></g>' +
-      '<g transform="rotate(225 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#71717A"/></g>' +
-      '<circle cx="32" cy="32" r="4" fill="#F4F4F5"/>' +
+      '<g class="rh-brand-rotor">' +
+      '<g transform="rotate(-15 32 32)"><path class="ls-fill-accent" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>' +
+      '<g transform="rotate(105 32 32)"><path class="ls-fill-primary" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>' +
+      '<g transform="rotate(225 32 32)"><path class="ls-fill-muted" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>' +
+      '</g>' +
+      '<circle class="ls-fill-primary" cx="32" cy="32" r="4"/>' +
       '</svg>' +
       '</div>' +
-      '<div class="rh-brand-name">联枢<span>中转站管家</span></div>' +
+      '<div class="rh-brand-name">联枢<span>LIANSHU</span></div>' +
       '</a>' +
       '<button type="button" class="rh-drawer-close" aria-label="关闭导航菜单">' +
       CLOSE_ICON +

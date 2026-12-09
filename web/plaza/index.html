@@ -7,25 +7,28 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#09090b" />
-    <title>模型广场 · RelayHub</title>
+    <meta name="theme-color" content="#09090B" />
+    <title>模型广场 · 联枢</title>
     <script>
       try {
         var t = localStorage.getItem('rh-plaza-theme');
         if (t === 'light') {
           document.documentElement.classList.remove('dark');
           var m = document.querySelector('meta[name="theme-color"]');
-          if (m) m.setAttribute('content', '#fbfaf6');
+          if (m) m.setAttribute('content', '#FAFAFA');
         }
         if (localStorage.getItem('rh-shell-sidebar-collapsed-v1') === '1') {
           document.documentElement.classList.add('rh-sidebar-collapsed');
         }
       } catch (e) {}
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d0d10'/%3E%3Cpath d='M18 40c0-8 6-14 14-14h4v-8l14 12-14 12v-8h-4c-4 0-7 3-7 7v3h-7z' fill='%232563eb'/%3E%3C/svg%3E"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
     />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090B'/%3E%3Cg transform='rotate(-15 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2360A5FA'/%3E%3C/g%3E%3Cg transform='rotate(105 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%23F4F4F5'/%3E%3C/g%3E%3Cg transform='rotate(225 32 32)'%3E%3Cpath d='M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z' fill='%2371717A'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='4' fill='%23F4F4F5'/%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="root"></div>

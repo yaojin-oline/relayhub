@@ -75,7 +75,43 @@ const ICONS = {
   sort: '<path d="M4 6h11M4 12h8M4 18h5"/><path d="M18 5v14"/><path d="M15 16l3 3 3-3"/>',
   shield: '<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon: '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>',
+  activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14h2"/>',
 };
+
+function isDarkTheme() {
+  return document.documentElement.classList.contains('dark');
+}
+
+function syncThemeButton() {
+  const btn = document.getElementById('themeToggleBtn');
+  if (!btn) return;
+  const dark = isDarkTheme();
+  btn.innerHTML = icon(dark ? 'sun' : 'moon', 15);
+  const label = dark ? '切换浅色主题' : '切换深色主题';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+}
+
+function setTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#09090B' : '#FAFAFA');
+  try { localStorage.setItem('rh-plaza-theme', dark ? 'dark' : 'light'); } catch (e) {}
+  syncThemeButton();
+  if (state.route === 'dashboard') refreshDashboardQuiet();
+  else if (state.route === 'analysis') refreshAnalysisQuiet();
+}
+
+function brandLogoSvg(size = 48) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
+    `<g transform="rotate(-15 32 32)"><path class="ls-fill-accent" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>` +
+    `<g transform="rotate(105 32 32)"><path class="ls-fill-primary" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>` +
+    `<g transform="rotate(225 32 32)"><path class="ls-fill-muted" d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z"/></g>` +
+    `<circle class="ls-fill-primary" cx="32" cy="32" r="4"/></svg>`;
+}
 
 function icon(name, size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -269,7 +305,7 @@ async function api(path, options = {}) {
   try {
     res = await fetch('/api' + path, opts);
   } catch (e) {
-    throw new Error('无法连接本地服务，请确认 RelayHub 正在运行');
+    throw new Error('无法连接本地服务，请确认联枢服务正在运行');
   }
   let payload = null;
   try { payload = await res.json(); } catch (e) { /* ignore */ }
@@ -1338,28 +1374,29 @@ function mountChart(id, option) {
 }
 
 function chartBase() {
+  const dark = isDarkTheme();
   return {
     animation: false,
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: 'Segoe UI, PingFang SC, Microsoft YaHei, sans-serif' },
+    textStyle: { fontFamily: 'Inter, "PingFang SC", "Microsoft YaHei", sans-serif' },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: 'rgba(20, 20, 24, 0.96)',
-      borderColor: 'rgba(255, 255, 255, 0.16)',
-      textStyle: { color: '#f4f4f5', fontSize: 12 },
-      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(255, 255, 255, 0.05)' } },
+      backgroundColor: dark ? 'rgba(20, 20, 23, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+      borderColor: dark ? 'rgba(63, 63, 70, 0.9)' : 'rgba(228, 228, 231, 0.95)',
+      textStyle: { color: dark ? '#f4f4f5' : '#18181b', fontSize: 12 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(24, 24, 27, 0.04)' } },
     },
     grid: { left: 8, right: 12, top: 34, bottom: 6, containLabel: true },
     xAxis: {
       type: 'category',
-      axisLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.12)' } },
+      axisLine: { lineStyle: { color: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(24, 24, 27, 0.12)' } },
       axisTick: { show: false },
-      axisLabel: { color: '#71717a', fontSize: 10.5 },
+      axisLabel: { color: '#71717a', fontSize: 10.5, fontFamily: 'JetBrains Mono, ui-monospace, monospace' },
     },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.08)', type: 'dashed' } },
-      axisLabel: { color: '#71717a', fontSize: 10.5 },
+      splitLine: { lineStyle: { color: dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(24, 24, 27, 0.07)', type: 'dashed' } },
+      axisLabel: { color: '#71717a', fontSize: 10.5, fontFamily: 'JetBrains Mono, ui-monospace, monospace' },
     },
   };
 }
@@ -1541,9 +1578,9 @@ function paintDashboard(data) {
 
   if (!allSites.length) {
     view.innerHTML = `<div class="card pad" style="padding:64px 28px;text-align:center;max-width:760px;margin:30px auto">
-      <div class="rh-brand-mark" style="margin:0 auto 18px;width:54px;height:54px;border-radius:16px;font-size:24px">R</div>
-      <h2 style="margin:0 0 8px;font-size:24px;letter-spacing:-.5px">从第一个中转站开始</h2>
-      <p class="muted" style="margin:0 auto 22px;max-width:520px;line-height:1.7">添加 new-api / sub2api 站点后，RelayHub 会每 5 分钟自动同步余额与调用记录，每天 1 点抓取模型价格。</p>
+      <div style="margin:0 auto 18px;width:56px;height:56px;display:grid;place-items:center">${brandLogoSvg(56)}</div>
+      <h2 style="margin:0 0 8px;font-size:22px;font-weight:650;letter-spacing:-0.02em">从第一个中转站开始</h2>
+      <p class="muted" style="margin:0 auto 22px;max-width:500px;line-height:1.7">添加 new-api / sub2api 站点后，联枢会每 5 分钟自动同步余额与调用记录，每天 1 点抓取模型价格。</p>
       <button class="btn primary" data-action="add-site">${icon('plus')} 添加中转站</button>
       <div class="profile-strip" style="margin-top:34px;text-align:left">
         <div class="profile-cell"><div class="label">余额汇总</div><div class="value">多站点</div><div class="hint">统一换算为 ￥</div></div>
@@ -1555,9 +1592,16 @@ function paintDashboard(data) {
     return;
   }
 
-  const kpi = (label, value, sub, iconName, tone = '') => `<div class="card kpi">
-    <div class="flex gap-10"><span class="kpi-icon ${tone}">${icon(iconName, 16)}</span><span class="kpi-label">${label}</span></div>
-    <div class="kpi-value num">${value}</div><div class="kpi-sub">${sub}</div>
+  const kpi = (label, value, sub, iconName, badge = '', badgeTone = '') => `<div class="card kpi">
+    <div class="kpi-top">
+      <span class="kpi-label">${label}</span>
+      <span class="kpi-icon ${badgeTone}">${icon(iconName, 15)}</span>
+    </div>
+    <div class="kpi-main">
+      <div class="kpi-value num">${value}</div>
+      ${badge ? `<span class="kpi-delta ${badgeTone}">${badge}</span>` : ''}
+    </div>
+    <div class="kpi-sub">${sub}</div>
   </div>`;
 
   const topModels = (data.top_models || []).map((m, i) => {
@@ -1574,59 +1618,69 @@ function paintDashboard(data) {
     </div>`;
   }).join('') || `<div class="empty" style="padding:28px 0"><p>暂无模型消耗数据</p></div>`;
 
-  const topSites = (data.top_sites || []).map(s => `<div class="site-mini-row">
-    ${avatarHtml(s, 'sm')}
-    <div class="grow"><div class="site-name" title="${esc(s.name || s.domain)}">${esc(s.name || s.domain)}</div>
-    <div class="site-domain" title="${esc(s.domain || '')}">${num(s.requests) > 0 ? fmtNum(s.requests) + ' 次请求' : '用量来自站点快照'} · 余额 ${fmtMoney(s.balance)}</div></div>
-    <div class="cost"><div class="num" style="font-weight:650">${fmtMoney(s.cost)}</div><div class="tiny dim">近 7 天</div></div>
-  </div>`).join('') || `<div class="empty" style="padding:24px 0"><p>暂无站点用量</p></div>`;
+  const maxSiteCost = Math.max(...(data.top_sites || []).map(x => num(x.cost)), 0.000001);
+  const topSites = (data.top_sites || []).map(s => {
+    const pct = Math.max(2, (num(s.cost) / maxSiteCost) * 100);
+    return `<div class="site-mini-row">
+      ${avatarHtml(s, 'sm')}
+      <div class="grow">
+        <div class="site-name" title="${esc(s.name || s.domain)}">${esc(s.name || s.domain)}</div>
+        <div class="site-domain" title="${esc(s.domain || '')}">${num(s.requests) > 0 ? fmtNum(s.requests) + ' 次请求' : '站点快照'} · 余额 ${fmtMoney(s.balance)}</div>
+        <div class="site-mini-progress"><i style="width:${pct}%"></i></div>
+      </div>
+      <div class="cost"><div class="num" style="font-weight:600">${fmtMoney(s.cost)}</div><div class="tiny dim">近 7 天</div></div>
+    </div>`;
+  }).join('') || `<div class="empty" style="padding:28px 0"><p>暂无站点用量</p></div>`;
 
   const p = data.profile || {};
   const dev = num(p.recent_7_expected) > 0 ? (num(p.recent_7_actual) - num(p.recent_7_expected)) / num(p.recent_7_expected) : 0;
-  const devClass = Math.abs(dev) > 0.5 ? 'warn' : 'ok';
-  const profileStrip = `<div class="profile-strip">
-    <div class="profile-cell"><div class="label">工作日基准</div><div class="value num">${fmtMoney(p.baseline_weekday)}</div><div class="hint">首个 7 天 / 天</div></div>
-    <div class="profile-cell"><div class="label">周末基准</div><div class="value num">${fmtMoney(p.baseline_weekend)}</div><div class="hint">首个 7 天 / 天</div></div>
-    <div class="profile-cell"><div class="label">当前工作日画像</div><div class="value num">${fmtMoney(p.weekday_avg)}</div><div class="hint">自动更新 · ${fmtNum(p.weekday_samples)} 个样本</div></div>
-    <div class="profile-cell"><div class="label">近 7 天偏差</div><div class="value num ${devClass === 'warn' ? '' : ''}" style="color:${Math.abs(dev) > 0.5 ? 'var(--warn)' : 'var(--accent)'}">${fmtPct(dev)}</div><div class="hint">实际 ${fmtMoney(p.recent_7_actual)} / 预期 ${fmtMoney(p.recent_7_expected)}</div></div>
+  const devWarn = Math.abs(dev) > 0.5;
+  const profileStrip = `<div>
+    <div class="profile-strip" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="profile-cell"><div class="label">工作日基准</div><div class="value num">${fmtMoney(p.baseline_weekday)}</div><div class="hint">首个 7 天 / 天</div></div>
+      <div class="profile-cell"><div class="label">周末基准</div><div class="value num">${fmtMoney(p.baseline_weekend)}</div><div class="hint">首个 7 天 / 天</div></div>
+      <div class="profile-cell"><div class="label">当前工作日画像</div><div class="value num">${fmtMoney(p.weekday_avg)}</div><div class="hint">${fmtNum(p.weekday_samples)} 个样本</div></div>
+      <div class="profile-cell"><div class="label">近 7 天偏差</div><div class="value num" style="color:${devWarn ? 'var(--warn)' : 'var(--accent)'}">${fmtPct(dev)}</div><div class="hint">预期 ${fmtMoney(p.recent_7_expected)}</div></div>
+    </div>
   </div>
-  <div class="flex gap-8" style="margin-top:12px;flex-wrap:wrap">
-    <span class="pill ${p.warming_up ? 'warn' : 'blue'}">${p.warming_up ? '画像预热中（不足 7 天）' : '画像已稳定'}</span>
+  <div class="flex gap-6" style="margin-top:14px;flex-wrap:wrap">
+    <span class="pill ${p.warming_up ? 'warn' : 'blue'}">${p.warming_up ? '预热中（不足 7 天）' : '画像已稳定'}</span>
     <span class="pill ok">计入 ${fmtNum(p.accepted_days)} 天</span>
     <span class="pill ${num(p.rejected_days) ? 'warn' : 'muted'}">剔除 ${fmtNum(p.rejected_days)} 天</span>
     <span class="pill muted">阈值 ±${Math.round(num(p.threshold || 1.5) * 100)}%</span>
   </div>`;
 
+  const estDays = num(data.week_cost) > 0 ? `≈ ${Math.max(1, Math.round(num(data.total_balance) / (num(data.week_cost) / 7)))} 天` : '';
+
   view.innerHTML = `
     <div class="kpis">
-      ${kpi('今日消耗', fmtMoney(data.today_cost), `近 7 天 ${fmtMoney(data.week_cost)}`, 'checkin', '')}
-      ${kpi('账户总余额', fmtMoney(data.total_balance), `历史累计使用 ${fmtMoney(data.total_used)}`, 'cube', 'blue')}
-      ${kpi('站点健康', `${data.healthy_sites} / ${data.site_count}`, data.error_sites ? `${data.error_sites} 个站点异常` : '全部正常', 'sync', data.error_sites ? 'warn' : '')}
-      ${kpi('今日签到', `${data.checkin.done} / ${data.checkin.available}`, data.checkin.available ? '可签到站点完成情况' : '暂无开启签到的站点', 'checkin', 'blue')}
+      ${kpi('今日消耗', fmtMoney(data.today_cost), `近 7 天累计 ${fmtMoney(data.week_cost)}`, 'activity', dev ? fmtPct(dev) : '', devWarn ? 'warn' : 'blue')}
+      ${kpi('账户总余额', fmtMoney(data.total_balance), `历史累计使用 ${fmtMoney(data.total_used)}`, 'wallet', estDays, 'blue')}
+      ${kpi('站点健康', `${data.healthy_sites} / ${data.site_count}`, data.error_sites ? `${data.error_sites} 个站点需要检查` : '全部站点在线正常', 'sync', data.error_sites ? `${data.error_sites} 异常` : '全部在线', data.error_sites ? 'warn' : 'ok')}
+      ${kpi('今日签到', `${data.checkin.done} / ${data.checkin.available}`, data.checkin.available ? '已开启自动/手动签到站点' : '暂无开启签到的站点', 'checkin', data.checkin.available && data.checkin.done === data.checkin.available ? '已完成' : '', data.checkin.available && data.checkin.done === data.checkin.available ? 'ok' : '')}
     </div>
-    <div class="dash-grid">
-      <div class="dash-col">
-        <section class="card">
-          <div class="card-head"><div><h3>用量趋势</h3><p>最近 14 天各站点消耗（标准单位 ￥）</p></div>
-            <span class="pill blue right">按站点堆叠</span></div>
-          <div class="card-body">${(data.series || []).length ? `<div class="chart" id="trendChart"></div>` : emptyHtml('暂无趋势数据', '同步成功后，调用记录会按天聚合到这里')}</div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>站点用量 TOP 5</h3><p>近 7 天消耗最多的站点</p></div></div>
-          <div class="card-body site-mini">${topSites}</div>
-        </section>
-      </div>
-      <div class="dash-col">
-        <section class="card">
-          <div class="card-head"><div><h3>模型消耗 TOP 10</h3><p>近 7 天模型排行榜</p></div></div>
-          <div class="card-body rank-list">${topModels}</div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>用量画像</h3><p>基准与当前画像对比</p></div>
-            <button class="btn small plain right" data-action="goto-analysis">查看详情</button></div>
-          <div class="card-body">${profileStrip}</div>
-        </section>
-      </div>
+    <div class="dash-hero">
+      <section class="card">
+        <div class="card-head"><div><h3>用量趋势</h3><p>最近 14 天各站点每日消耗（单位 ￥）</p></div>
+          <span class="pill blue right">按站点堆叠</span></div>
+        <div class="card-body">${(data.series || []).length ? `<div class="chart" id="trendChart"></div>` : emptyHtml('暂无趋势数据', '同步成功后，调用记录会按天聚合到这里')}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>用量画像</h3><p>基准与近 7 天消耗对比</p></div>
+          <button type="button" class="btn small plain right" data-action="goto-analysis">查看详情 →</button></div>
+        <div class="card-body">${profileStrip}</div>
+      </section>
+    </div>
+    <div class="dash-split">
+      <section class="card">
+        <div class="card-head"><div><h3>站点用量排行</h3><p>近 7 天消耗 TOP 5 中转站</p></div>
+          <button type="button" class="btn small plain right" data-action="goto-sites">管理站点 →</button></div>
+        <div class="card-body site-mini">${topSites}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>模型消耗排行</h3><p>近 7 天模型消耗 TOP 10</p></div></div>
+        <div class="card-body rank-list">${topModels}</div>
+      </section>
     </div>`;
 
   if ((data.series || []).length) {
@@ -1641,7 +1695,7 @@ function paintDashboard(data) {
       data: (s.data || []).map(v => num(v)),
     }));
     const base = chartBase();
-    base.legend = { top: 0, right: 0, textStyle: { color: '#a1a1aa', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9, type: 'scroll' };
+    base.legend = { top: 0, right: 0, textStyle: { color: isDarkTheme() ? '#a1a1aa' : '#52525b', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9, type: 'scroll' };
     base.tooltip.valueFormatter = (v) => fmtMoney(v);
     base.xAxis.data = days.map(shortDay);
     base.yAxis.axisLabel.formatter = (v) => v >= 1000 ? (v / 1000) + 'k' : v;
@@ -1887,8 +1941,8 @@ function filteredSites() {
           valB = b.status || '';
           break;
         case 'sync':
-          valA = a.last_sync_at || 0;
-          valB = b.last_sync_at || 0;
+          valA = a.last_sync_at ? (Date.parse(a.last_sync_at) || 0) : 0;
+          valB = b.last_sync_at ? (Date.parse(b.last_sync_at) || 0) : 0;
           break;
         default:
           return 0;
@@ -1985,43 +2039,61 @@ function batchBarHtml() {
   </div>`;
 }
 
+function sitesSummaryBarHtml() {
+  const all = mergedSites();
+  const counts = { '': all.length, active: 0, error: 0, disabled: 0 };
+  let totalBal = 0;
+  let totalToday = 0;
+  all.forEach(s => {
+    if (s.status === 'active') counts.active++;
+    else if (s.status === 'error') counts.error++;
+    else if (s.status === 'disabled') counts.disabled++;
+    if (!s._pending) {
+      totalBal += num(s.balance_cny);
+      totalToday += num(s.today_used_cny);
+    }
+  });
+  const tabs = [
+    { v: '', label: '全部', n: counts[''] },
+    { v: 'active', label: '正常', n: counts.active },
+    { v: 'error', label: '异常', n: counts.error },
+    { v: 'disabled', label: '停用', n: counts.disabled },
+  ];
+  return `<div class="seg-tabs" role="tablist" aria-label="站点状态筛选">
+      ${tabs.map(t => `<button type="button" role="tab" class="seg-tab ${state.siteStatus === t.v ? 'active' : ''}" data-site-status="${t.v}" aria-selected="${state.siteStatus === t.v}">${t.label}<span class="cnt">${t.n}</span></button>`).join('')}
+    </div>
+    <div class="summary-metrics">
+      <span>汇总余额<b>${fmtMoney(totalBal)}</b></span>
+      <span>今日消耗<b>${fmtMoney(totalToday)}</b></span>
+    </div>`;
+}
+
 function sitesPageHtml() {
   const list = filteredSites();
   const cols = state.siteColumns;
-  return `<div class=”toolbar”>
-      <div class=”search”>${icon('search')}<input id=”siteSearch” placeholder=”搜索站点、域名、账号…” value=”${esc(state.siteQuery)}”></div>
-      ${selectHtml({
-        id: 'siteStatusFilter',
-        value: state.siteStatus,
-        searchable: false,
-        options: [
-          { value: '', label: '全部状态' },
-          { value: 'active', label: '正常' },
-          { value: 'error', label: '异常' },
-          { value: 'disabled', label: '停用' },
-        ],
-      })}
-      <div class=”right flex gap-8”>
-        <div class=”dropdown”>
-          <button class=”btn small ghost” data-action=”toggle-columns”>${icon('sliders')} 显示列</button>
-          <div class=”dropdown-menu” id=”columnMenu” style=”display:none”>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”name” ${cols.name ? 'checked' : ''}> 站点 / 备注</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”account” ${cols.account ? 'checked' : ''}> 账号</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”balance” ${cols.balance ? 'checked' : ''}> 余额</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”today” ${cols.today ? 'checked' : ''}> 今日已用</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”week” ${cols.week ? 'checked' : ''}> 近 7 天</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”total” ${cols.total ? 'checked' : ''}> 历史使用</label>
-            <label class=”dropdown-item”><input type=”checkbox” data-col=”status” ${cols.status ? 'checked' : ''}> 状态</label>
+  return `<div class="sites-summary-bar" id="sitesSummaryBar">${sitesSummaryBarHtml()}</div>
+    <div class="toolbar">
+      <div class="search">${icon('search')}<input id="siteSearch" placeholder="搜索站点、域名、账号、备注…" value="${esc(state.siteQuery)}"></div>
+      <div class="right flex gap-8">
+        <div class="dropdown">
+          <button type="button" class="btn small ghost" data-action="toggle-columns" aria-haspopup="true" aria-expanded="false">${icon('sliders')} 显示列</button>
+          <div class="dropdown-menu" id="columnMenu">
+            <label class="dropdown-item"><input type="checkbox" data-col="name" ${cols.name ? 'checked' : ''}> 站点 / 备注</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="account" ${cols.account ? 'checked' : ''}> 账号</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="balance" ${cols.balance ? 'checked' : ''}> 余额</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="today" ${cols.today ? 'checked' : ''}> 今日已用</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="week" ${cols.week ? 'checked' : ''}> 近 7 天</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="total" ${cols.total ? 'checked' : ''}> 历史使用</label>
+            <label class="dropdown-item"><input type="checkbox" data-col="status" ${cols.status ? 'checked' : ''}> 状态</label>
           </div>
         </div>
-        <button class=”btn small ghost” data-action=”checkin-all”>${icon('checkin')} 一键签到</button>
-        <button class=”btn small ghost” data-action=”bulk-add”>${icon('download')} 批量导入</button>
-        <button class=”btn small accent” data-action=”add-site”>${icon('plus')} 添加站点</button>
+        <button type="button" class="btn small ghost" data-action="checkin-all">${icon('checkin')} 一键签到</button>
+        <button type="button" class="btn small ghost" data-action="bulk-add">${icon('download')} 批量导入</button>
       </div>
     </div>
-    <div id=”batchBar”>${batchBarHtml()}</div>
-    <div id=”sitesTableWrap”>${sitesTableHtml(list)}</div>
-    <p class=”tiny dim” style=”margin-top:10px”>余额与用量按站点”货币汇率”换算为 ￥；默认 1:1。点击”更多”可重新登录、刷新模型或改密。</p>`;
+    <div id="batchBar">${batchBarHtml()}</div>
+    <div id="sitesTableWrap">${sitesTableHtml(list)}</div>
+    <p class="tiny dim" style="margin-top:10px">余额与用量按站点「货币汇率」换算为 ￥（默认 1:1）；点击行末「更多」可重新登录、刷新模型或改密。</p>`;
 }
 
 async function renderSitesPage() {
@@ -2041,27 +2113,37 @@ function bindSitesToolbarEvents() {
       refreshSitesTable();
     });
   }
-  const filter = document.getElementById('siteStatusFilter');
-  if (filter) {
-    filter.addEventListener('change', () => {
-      state.siteStatus = filter.value;
+  const summaryBar = document.getElementById('sitesSummaryBar');
+  if (summaryBar) {
+    summaryBar.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-site-status]');
+      if (!tab) return;
+      state.siteStatus = tab.dataset.siteStatus || '';
+      summaryBar.innerHTML = sitesSummaryBarHtml();
       refreshSitesTable();
     });
   }
 
-  // 列显示控制
+  // 列显示控制（使用 class 切换并避免重复注册全局监听器）
   const toggleBtn = document.querySelector('[data-action="toggle-columns"]');
   const menu = document.getElementById('columnMenu');
   if (toggleBtn && menu) {
     toggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const isVisible = menu.style.display !== 'none';
-      menu.style.display = isVisible ? 'none' : 'block';
+      const next = !menu.classList.contains('show');
+      menu.classList.toggle('show', next);
+      toggleBtn.setAttribute('aria-expanded', String(next));
     });
 
     menu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
       cb.addEventListener('change', () => {
         const col = cb.dataset.col;
+        const visibleCount = Object.values(state.siteColumns).filter(Boolean).length;
+        if (!cb.checked && visibleCount <= 1) {
+          cb.checked = true;
+          toast('至少保留 1 个显示列', 'warn', 2000);
+          return;
+        }
         state.siteColumns[col] = cb.checked;
         try {
           localStorage.setItem('siteColumns', JSON.stringify(state.siteColumns));
@@ -2070,9 +2152,6 @@ function bindSitesToolbarEvents() {
       });
     });
 
-    document.addEventListener('click', () => {
-      menu.style.display = 'none';
-    });
     menu.addEventListener('click', (e) => e.stopPropagation());
   }
 }
@@ -2115,6 +2194,8 @@ function bindSitesTableEvents() {
 }
 
 function refreshSitesTable() {
+  const summaryBar = document.getElementById('sitesSummaryBar');
+  if (summaryBar) summaryBar.innerHTML = sitesSummaryBarHtml();
   const wrap = document.getElementById('sitesTableWrap');
   if (!wrap) return;
   wrap.innerHTML = sitesTableHtml(filteredSites());
@@ -2252,7 +2333,7 @@ function openSiteModal(site = null) {
             <svg style="width:14px;height:14px;transition:transform 200ms var(--ease-out)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             高级：Cookie 导入 / Access Token / 额度单位
           </summary>
-          <div class="form-grid" style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.07)">
+          <div class="form-grid form-advanced-body">
             <div class="field full"><label>浏览器 Cookie</label>
               <textarea class="input" name="cookies" rows="3" placeholder="可粘贴 a=b; c=d 或 JSON。用于 Cloudflare / Turnstile 站点。"></textarea>
               <span class="hint">${isEdit ? '填写后会覆盖已保存的会话。' : '只填 Cookie 也可以添加站点。'}</span></div>
@@ -2607,7 +2688,7 @@ async function openPasswordModal(ids) {
   const html = `${modalHead('批量修改密码', '为每个站点生成 20 位强密码，修改成功后自动写回本地加密库')}
     <div class="modal-body">
       ${enabled ? '' : `<div class="notice danger" style="margin-bottom:14px">批量改密默认关闭。请先在 <a href="#/settings/auto" data-close style="font-weight:600;text-decoration:underline">设置 → 自动化与同步</a> 中开启“允许批量改密”，否则无法执行。</div>`}
-      <div class="notice warn" style="margin-bottom:14px">${icon('alert')} 改密会立即改变站点账号密码。请确认这些账号属于你本人，并妥善保存生成的新密码。RelayHub 不会自动重试或回滚。</div>
+      <div class="notice warn" style="margin-bottom:14px">${icon('alert')} 改密会立即改变站点账号密码。请确认这些账号属于你本人，并妥善保存生成的新密码。联枢不会自动重试或回滚。</div>
       <div class="form-section-title">目标站点（${sites.length}）</div>
       <div style="max-height:170px;overflow:auto">${list || '<div class="dim">未选择站点</div>'}</div>
       <label class="flex gap-8" style="margin-top:14px;font-size:12.5px"><input type="checkbox" id="pwDryRun" class="checkbox" checked> 仅预览，不实际修改</label>
@@ -2661,16 +2742,16 @@ async function renderLogsPage() {
     { value: '', label: '全部站点' },
     ...sites.map(s => ({ value: String(s.id), label: s.name || s.domain, sub: s.domain })),
   ];
-  view.innerHTML = `<div class="toolbar">
+  view.innerHTML = `<div class="filter-card">
       ${selectHtml({
         id: 'logSite',
         value: String(f.site_id || ''),
         searchable: sites.length > 6,
         options: siteOptions,
       })}
-      <input class="input" id="logModel" placeholder="模型名称" value="${esc(f.model)}" autocomplete="off" style="width:190px">
+      <input class="input" id="logModel" placeholder="按模型名称筛选…" value="${esc(f.model)}" autocomplete="off" style="width:190px;height:34px">
       ${dateFieldHtml({ id: 'logFrom', value: f.from, placeholder: '开始日期' })}
-      <span class="dim">至</span>
+      <span class="dim tiny">至</span>
       ${dateFieldHtml({ id: 'logTo', value: f.to, placeholder: '结束日期' })}
       ${selectHtml({
         id: 'logSize',
@@ -2678,8 +2759,9 @@ async function renderLogsPage() {
         searchable: false,
         options: [25, 50, 100, 200].map(n => ({ value: String(n), label: `${n} 条 / 页` })),
       })}
-      <button class="btn small accent" id="logApply">${icon('search')} 筛选</button>
-      <div class="right tiny dim" id="logTotalCount">共 ${fmtNum(data.total)} 条记录</div>
+      <button type="button" class="btn small primary" id="logApply">${icon('search', 14)} 筛选</button>
+      <button type="button" class="btn small ghost" id="logReset">重置</button>
+      <div class="right tiny dim mono" id="logTotalCount">共 ${fmtNum(data.total)} 条</div>
     </div>
     <div id="logsContent">${logsTableHtml(data)}</div>`;
   hydrateSelects(view);
@@ -2725,13 +2807,13 @@ function logsTableHtml(data) {
   const items = data.items || [];
   if (!items.length) return `<div class="card pad">${emptyHtml('暂无调用记录', '同步站点后，new-api 的消费日志会增量落库')}</div>`;
   const rows = items.map(e => `<tr>
-    <td class="nowrap"><div>${fmtDateTime(new Date(e.ts * 1000).toISOString())}</div><div class="tiny dim">${esc(e.day)}</div></td>
-    <td><div class="flex gap-8">${avatarHtml({ name: e.site_name, avatar: e.site_avatar }, 'sm')}<span>${esc(e.site_name)}</span></div></td>
+    <td class="nowrap mono small">${fmtDateTime(new Date(e.ts * 1000).toISOString())}</td>
+    <td><div class="flex gap-8">${avatarHtml({ name: e.site_name, avatar: e.site_avatar }, 'sm')}<span class="nowrap">${esc(e.site_name)}</span></div></td>
     <td><span class="mono small">${esc(e.model || '—')}</span></td>
     <td class="right num" style="font-weight:600">${fmtMoney(e.cost)}</td>
-    <td class="right num"><span class="dim">入</span> ${fmtTokens(e.prompt_tokens)} <span class="dim">/ 出</span> ${fmtTokens(e.completion_tokens)}</td>
+    <td class="right num small"><span class="dim">↑</span>${fmtTokens(e.prompt_tokens)} <span class="dim">↓</span>${fmtTokens(e.completion_tokens)}</td>
     <td class="dim small">${esc(e.token_name || '—')}</td>
-    <td class="dim tiny mono nowrap" title="${esc(e.request_id || '')}" style="max-width:190px;overflow:hidden;text-overflow:ellipsis">${esc(e.request_id || '—')}</td>
+    <td class="nowrap">${e.request_id ? `<button type="button" class="copy-chip" data-copy="${esc(e.request_id)}" title="点击复制：${esc(e.request_id)}"><span>${esc(e.request_id)}</span></button>` : '<span class="dim tiny">—</span>'}</td>
   </tr>`).join('');
   const totalPages = Math.max(1, Math.ceil(data.total / data.size));
   return `<div class="table-wrap"><table class="data">
@@ -2747,6 +2829,13 @@ function logsTableHtml(data) {
 function bindLogsEvents() {
   const apply = document.getElementById('logApply');
   if (apply) apply.addEventListener('click', applyLogFilters);
+  const reset = document.getElementById('logReset');
+  if (reset) {
+    reset.addEventListener('click', async () => {
+      state.logsFilters = { site_id: '', model: '', from: '', to: '', page: 1, size: state.logsFilters.size || 50 };
+      await renderLogsPage();
+    });
+  }
   ['logSite', 'logSize'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('change', applyLogFilters);
@@ -2825,7 +2914,7 @@ function paintAnalysisPage(data) {
     const split = splitModelName(m.model);
     const max = Math.max(...(data.top_models || []).map(x => num(x.cost)), 0.000001);
     return `<div class="rank-row"><div class="rank-idx ${i < 3 ? 'top' : ''}">${i + 1}</div>
-      <div class="rank-main"><div class="rank-name">${tagHtml(split.tag)}${esc(split.base)}</div>
+      <div class="rank-main"><div class="rank-name">${tagHtml(split.tag)}<span title="${esc(m.model)}">${esc(split.base)}</span></div>
         <div class="rank-bar"><i style="width:${Math.max(2, num(m.cost) / max * 100)}%"></i></div></div>
       <div class="rank-cost">${fmtMoney(m.cost)}</div></div>`;
   }).join('') || '<div class="dim small">暂无数据</div>';
@@ -2840,45 +2929,43 @@ function paintAnalysisPage(data) {
       ${kpi('当前工作日画像', fmtMoney(p.weekday_avg), `已更新 ${fmtNum(p.weekday_samples)} 个样本`, 'var(--accent)')}
       ${kpi('近 7 天偏差', fmtPct(data.deviation), `实际 ${fmtMoney(p.recent_7_actual)} / 预期 ${fmtMoney(p.recent_7_expected)}`, Math.abs(num(data.deviation)) > 0.5 ? 'var(--warn)' : 'var(--accent)')}
     </div>
-    <div class="analysis-grid">
-      <div class="dash-col">
-        <section class="card">
-          <div class="card-head"><div><h3>每日用量与画像预期</h3><p>绿色 = 已计入画像，红色 = 偏差超过阈值被剔除；蓝色线为当日预期</p></div></div>
-          <div class="card-body"><div class="chart" id="analysisChart"></div></div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>画像更新记录</h3><p>最近 30 个评估日 · 阈值 ±${Math.round(num(p.threshold || 1.5) * 100)}%</p></div></div>
-          <div class="card-body" style="padding-top:10px"><div class="table-wrap"><table class="data">
-            <thead><tr><th>日期</th><th class="right">实际</th><th class="right">预期</th><th class="right">偏差</th><th>类型</th><th>结果</th></tr></thead>
-            <tbody>${eventRows}</tbody></table></div></div>
-        </section>
-      </div>
-      <div class="dash-col">
-        <section class="card">
-          <div class="card-head"><div><h3>基准 vs 当前</h3><p>工作日与周末分开建模</p></div></div>
-          <div class="card-body"><div class="chart tiny" id="compareChart"></div></div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>模型结构</h3><p>近 30 天消耗 TOP 10</p></div></div>
-          <div class="card-body rank-list">${topModels}</div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>站点结构</h3><p>近 30 天消耗 TOP 5</p></div></div>
-          <div class="card-body site-mini">${siteShare}</div>
-        </section>
-        <section class="card">
-          <div class="card-head"><div><h3>规则说明</h3></div></div>
-          <div class="card-body tiny muted" style="line-height:1.8">
-            首个 7 天作为初始基准，分别计算工作日与周末的日均消耗。之后每天与同类型（工作日/周末）的历史画像比较：
-            偏差 &lt; ${Math.round(num(p.threshold || 1.5) * 100)}% 的样本直接计入并更新画像；偏差过大的异常日会被剔除，不污染画像。
-            当前画像使用指数加权平均，随样本增加自动收敛。
-            <div style="margin-top:10px"><span class="pill ${p.warming_up ? 'warn' : 'ok'}">${p.warming_up ? '预热中' : '已稳定'}</span>
-            <span class="pill ok">计入 ${fmtNum(p.accepted_days)} 天</span>
-            <span class="pill warn">剔除 ${fmtNum(p.rejected_days)} 天</span></div>
+    <div class="dash-hero">
+      <section class="card">
+        <div class="card-head"><div><h3>每日用量与画像预期</h3><p>绿色 = 已计入，红色 = 偏差超阈值剔除，蓝色线 = 当日预期</p></div></div>
+        <div class="card-body"><div class="chart" id="analysisChart"></div></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>基准 vs 当前</h3><p>工作日与周末分开建模</p></div>
+          <span class="pill ${p.warming_up ? 'warn' : 'ok'} right">${p.warming_up ? '预热中' : '已稳定'}</span></div>
+        <div class="card-body">
+          <div class="chart tiny" id="compareChart"></div>
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line-subtle)">
+            <div class="flex gap-6" style="flex-wrap:wrap;margin-bottom:8px">
+              <span class="pill ok">计入 ${fmtNum(p.accepted_days)} 天</span>
+              <span class="pill ${num(p.rejected_days) ? 'warn' : 'muted'}">剔除 ${fmtNum(p.rejected_days)} 天</span>
+              <span class="pill muted">阈值 ±${Math.round(num(p.threshold || 1.5) * 100)}%</span>
+            </div>
+            <p class="tiny muted" style="margin:0;line-height:1.65">以首个 7 天为基准，偏差小于阈值时指数加权更新画像，异常峰值自动剔除。</p>
           </div>
-        </section>
-      </div>
-    </div>`;
+        </div>
+      </section>
+    </div>
+    <div class="dash-split">
+      <section class="card">
+        <div class="card-head"><div><h3>模型结构</h3><p>近 30 天消耗 TOP 10</p></div></div>
+        <div class="card-body rank-list">${topModels}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>站点结构</h3><p>近 30 天消耗 TOP 5</p></div></div>
+        <div class="card-body site-mini">${siteShare}</div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><div><h3>画像更新记录</h3><p>最近 30 个评估日 · 阈值 ±${Math.round(num(p.threshold || 1.5) * 100)}%</p></div></div>
+      <div class="card-body" style="padding-top:12px"><div class="table-wrap"><table class="data">
+        <thead><tr><th>日期</th><th class="right">实际</th><th class="right">预期</th><th class="right">偏差</th><th>类型</th><th>结果</th></tr></thead>
+        <tbody>${eventRows}</tbody></table></div></div>
+    </section>`;
 
   const days = data.daily.map(d => d.day);
   const base = chartBase();
@@ -2887,7 +2974,7 @@ function paintAnalysisPage(data) {
     const day = list[0]?.axisValue || '';
     return `<b>${day}</b><br>` + list.map(x => `${x.marker}${x.seriesName}: ${x.value == null ? '无数据' : fmtMoney(x.value)}`).join('<br>');
   };
-  base.legend = { top: 0, right: 0, textStyle: { color: '#a1a1aa', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9 };
+  base.legend = { top: 0, right: 0, textStyle: { color: isDarkTheme() ? '#a1a1aa' : '#52525b', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9 };
   base.xAxis.data = days.map(shortDay);
   base.yAxis.axisLabel.formatter = (v) => v >= 1000 ? (v / 1000) + 'k' : v;
   base.series = [
@@ -2899,8 +2986,8 @@ function paintAnalysisPage(data) {
       })),
       markArea: {
         silent: true,
-        itemStyle: { color: 'rgba(255, 255, 255, 0.03)' },
-        data: data.daily.filter(d => d.weekend).map(d => [{ xAxis: d.day }, { xAxis: d.day }]),
+        itemStyle: { color: isDarkTheme() ? 'rgba(255, 255, 255, 0.03)' : 'rgba(24, 24, 27, 0.035)' },
+        data: data.daily.filter(d => d.weekend).map(d => [{ xAxis: shortDay(d.day) }, { xAxis: shortDay(d.day) }]),
       },
     },
     { name: '画像预期', type: 'line', smooth: true, symbol: 'none', lineStyle: { color: '#3b82f6', width: 2 }, itemStyle: { color: '#3b82f6' }, data: data.daily.map(d => d.no_data ? null : d.expected) },
@@ -2909,7 +2996,7 @@ function paintAnalysisPage(data) {
 
   const compare = chartBase();
   compare.grid = { left: 8, right: 12, top: 30, bottom: 4, containLabel: true };
-  compare.legend = { top: 0, right: 0, textStyle: { color: '#a1a1aa', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9 };
+  compare.legend = { top: 0, right: 0, textStyle: { color: isDarkTheme() ? '#a1a1aa' : '#52525b', fontSize: 11 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9 };
   compare.xAxis.data = ['工作日', '周末'];
   compare.yAxis.axisLabel.formatter = (v) => v >= 1000 ? (v / 1000) + 'k' : v;
   compare.tooltip.valueFormatter = (v) => fmtMoney(v);
@@ -3072,35 +3159,16 @@ function settingsSectionHtml(tab) {
     const advOpen = !!state.settingsAdvancedCaptchaOpen || !!d.captcha_provider || !!state.settingsSecretDraft.captcha_api_key || !!state.settingsSecretDraft.clear_captcha_api_key;
     return `<section class="card pad">
       <div class="settings-card-head">
-        <div><h3>网络与验证</h3><p>tls-client 指纹、代理设置与本机 Chrome/Edge 自动完成 Cloudflare 验证</p></div>
+        <div><h3>网络与验证</h3><p>按连接基础、代理节点池与人机验证分组配置</p></div>
       </div>
+      <div class="form-section-title">基础连接与并发</div>
       <div class="form-grid">
         <div class="field"><label>浏览器指纹</label>${selectHtml({
           id: 'setImpersonate',
           value: d.cf_impersonate || 'chrome_131',
           searchable: false,
           options: ['chrome_131', 'chrome_120', 'chrome_133', 'chrome_124'].map(v => ({ value: v, label: v })),
-        })}<span class="hint">与 curl_cffi impersonate 同类方案，使用 uTLS 模拟 Chrome。</span></div>
-        <div class="field"><label>请求超时（秒）</label><input class="input" id="setTimeout" type="number" min="5" max="300" inputmode="numeric" value="${num(d.request_timeout, 30)}"></div>
-        <div class="field full"><label>默认代理（可选）</label>
-          <input class="input" id="setProxy" placeholder="socks5://127.0.0.1:1080 或 http://user:pass@host:8080" value="${esc(d.proxy || '')}">
-          <span class="hint">支持 http / https / socks5 / socks4。只有打开“使用代理进行链接”开关的站点会走代理，其余站点保持直连。</span></div>
-        <div class="field full"><label>代理订阅链接（通用订阅，可选）</label>
-          <input class="input" id="setProxySub" placeholder="https://example.com/api/v1/client/subscribe?token=…" value="${esc(d.proxy_subscription || '')}">
-          <span class="hint">支持 v2ray / clash 通用订阅（base64 或明文），自动解析其中可直连的 http / socks5 节点。</span></div>
-        <div class="field full"><label>手动节点列表（每行一个，可选）</label>
-          <textarea class="input" id="setProxyNodes" rows="4" placeholder="socks5://1.2.3.4:1080&#10;http://user:pass@5.6.7.8:8080">${esc(d.proxy_nodes || '')}</textarea>
-          <span class="hint">与订阅合并使用。ss / vmess / trojan / vless 需要本地代理内核转换，会被标记为不可用。</span></div>
-        <div class="field full"><label>代理节点状态</label>
-          <div class="preview-box tiny" id="proxyStatusBox">${proxyStatusText(d)}</div>
-          <div style="margin-top:8px"><button type="button" class="btn small ghost" id="refreshProxyBtn">↻ 重新解析 / 刷新订阅</button></div>
-          <span class="hint">保存设置时会自动拉取订阅。没有可用节点时，所有站点的代理开关都会保持关闭。</span></div>
-        <div class="field full"><label>FlareSolverr 地址</label><input class="input" id="setFlare" placeholder="http://127.0.0.1:8191" value="${esc(d.flaresolverr_url || '')}"><span class="hint">可选加速/备用。未配置时也会自动使用本机 Chrome/Edge 完成验证。</span></div>
-        <div class="field full"><label>Turnstile 自动验证</label>
-          <div class="preview-box tiny">自动检测并使用本机 Chrome / Edge 完成验证，无需选择服务或填写 Key。</div>
-          <span class="hint">程序会在后台打开无头浏览器、取得 token 和 cf_clearance 后自动复用；本机没有浏览器时才需要下面的高级后备。</span></div>
-        <div class="field"><label>自动验证超时（秒）</label><input class="input" id="setCaptchaTimeout" type="number" min="30" max="600" inputmode="numeric" value="${num(d.captcha_timeout, 120)}"></div>
-        <div class="field"><label>同步并发</label><input class="input" id="setConcurrency" type="number" min="1" max="32" inputmode="numeric" value="${num(d.sync_concurrency, 4)}"></div>
+        })}<span class="hint">使用 uTLS 模拟 Chrome 握手指纹。</span></div>
         <div class="field"><label>校验 TLS 证书</label>${selectHtml({
           id: 'setVerify',
           value: String(!!d.verify_tls),
@@ -3110,11 +3178,36 @@ function settingsSectionHtml(tab) {
             { value: 'false', label: '跳过校验' },
           ],
         })}</div>
+        <div class="field"><label>请求超时（秒）</label><input class="input" id="setTimeout" type="number" min="5" max="300" inputmode="numeric" value="${num(d.request_timeout, 30)}"></div>
+        <div class="field"><label>同步并发</label><input class="input" id="setConcurrency" type="number" min="1" max="32" inputmode="numeric" value="${num(d.sync_concurrency, 4)}"></div>
+      </div>
+
+      <div class="settings-subhead">代理与节点池</div>
+      <div class="form-grid">
+        <div class="field full"><label>默认代理（可选）</label>
+          <input class="input" id="setProxy" placeholder="socks5://127.0.0.1:1080 或 http://user:pass@host:8080" value="${esc(d.proxy || '')}">
+          <span class="hint">支持 http / https / socks5 / socks4；仅开启「使用代理进行链接」的站点生效。</span></div>
+        <div class="field full"><label>代理订阅链接（通用订阅，可选）</label>
+          <input class="input" id="setProxySub" placeholder="https://example.com/api/v1/client/subscribe?token=…" value="${esc(d.proxy_subscription || '')}">
+          <span class="hint">支持 v2ray / clash 通用订阅，自动解析可直连的 http / socks5 节点。</span></div>
+        <div class="field full"><label>手动节点列表（每行一个，可选）</label>
+          <textarea class="input" id="setProxyNodes" rows="3" placeholder="socks5://1.2.3.4:1080&#10;http://user:pass@5.6.7.8:8080">${esc(d.proxy_nodes || '')}</textarea></div>
+        <div class="field full"><label>节点池状态</label>
+          <div class="preview-box tiny flex gap-10" style="justify-content:space-between;flex-wrap:wrap">
+            <span id="proxyStatusBox">${proxyStatusText(d)}</span>
+            <button type="button" class="btn small ghost" id="refreshProxyBtn">↻ 刷新订阅</button>
+          </div></div>
+      </div>
+
+      <div class="settings-subhead">Cloudflare 与人机验证</div>
+      <div class="form-grid">
+        <div class="field"><label>FlareSolverr 地址（可选）</label><input class="input" id="setFlare" placeholder="http://127.0.0.1:8191" value="${esc(d.flaresolverr_url || '')}"><span class="hint">未配置时默认调用本机 Chrome / Edge 自动验证。</span></div>
+        <div class="field"><label>自动验证超时（秒）</label><input class="input" id="setCaptchaTimeout" type="number" min="30" max="600" inputmode="numeric" value="${num(d.captcha_timeout, 120)}"></div>
         <div class="field full">
           <div class="ui-disclosure">
             <button type="button" class="ui-disclosure-btn" id="toggleAdvCaptcha" aria-expanded="${advOpen ? 'true' : 'false'}" aria-controls="advCaptchaBody">
               <span class="ui-disclosure-caret" aria-hidden="true">${icon('chevron', 14)}</span>
-              <span>高级后备：本机没有 Chrome / Edge 时使用第三方验证码服务（可选）</span>
+              <span>高级后备：无本机浏览器时使用第三方验证码服务（可选）</span>
             </button>
             <div class="ui-disclosure-body" id="advCaptchaBody" ${advOpen ? '' : 'hidden'}>
               <div class="form-grid">
@@ -3127,7 +3220,7 @@ function settingsSectionHtml(tab) {
                     { value: '2captcha', label: '2Captcha' },
                     { value: 'capsolver', label: 'CapSolver' },
                   ],
-                })}<span class="hint">只在自动浏览器不可用或失败时启用。</span></div>
+                })}</div>
                 <div class="field"><label>服务 Base URL（可选）</label><input class="input" id="setCaptchaBase" placeholder="https://2captcha.com 或 https://api.capsolver.com" value="${esc(d.captcha_base_url || '')}"></div>
                 <div class="field full"><label>API Key</label><input class="input" id="setCaptchaKey" type="password" autocomplete="new-password" value="${esc(state.settingsSecretDraft.captcha_api_key || '')}" placeholder="${s.captcha_api_key_configured ? '已配置，留空保持不变' : '仅在启用后备服务时填写'}"><span class="hint">以 AES-256-GCM 加密保存，不会再明文返回。</span></div>
                 ${s.captcha_api_key_configured ? `<label class="flex gap-8 tiny" style="grid-column:1/-1"><input type="checkbox" class="checkbox" id="setCaptchaClear" ${state.settingsSecretDraft.clear_captcha_api_key ? 'checked' : ''}> 清除已保存的验证码 API Key</label>` : ''}
@@ -3196,13 +3289,19 @@ function settingsSectionHtml(tab) {
   }
 
   if (tab === 'data') {
+    const dbPath = `${meta.data_dir || ''}/relayhub.db`;
     return `<section class="card pad">
       <div class="settings-card-head">
         <div><h3>数据与备份</h3><p>所有凭据以 AES-256-GCM 加密保存在本地 SQLite 数据库</p></div>
       </div>
-      <div class="form-grid">
-        <div class="field"><label>数据库路径</label><div class="preview-box mono tiny">${esc(meta.data_dir || '')}/relayhub.db</div></div>
-        <div class="field"><label>本地数据量</label><div class="preview-box tiny">站点 ${fmtNum(meta.db_counts?.sites || 0)} · 快照 ${fmtNum(meta.db_counts?.snapshots || 0)} · 调用 ${fmtNum(meta.db_counts?.usage_records || 0)} · 模型 ${fmtNum(meta.db_counts?.models || 0)}</div></div>
+      <div class="profile-strip" style="margin-bottom:16px">
+        <div class="profile-cell"><div class="label">已接入站点</div><div class="value num">${fmtNum(meta.db_counts?.sites || 0)}</div></div>
+        <div class="profile-cell"><div class="label">余额快照</div><div class="value num">${fmtNum(meta.db_counts?.snapshots || 0)}</div></div>
+        <div class="profile-cell"><div class="label">调用记录</div><div class="value num">${fmtNum(meta.db_counts?.usage_records || 0)}</div></div>
+        <div class="profile-cell"><div class="label">模型缓存</div><div class="value num">${fmtNum(meta.db_counts?.models || 0)}</div></div>
+      </div>
+      <div class="field"><label>数据库路径</label>
+        <div class="copy-field"><span>${esc(dbPath)}</span><button type="button" class="btn small ghost" data-copy="${esc(dbPath)}">${icon('copy', 13)} 复制</button></div>
       </div>
       <div class="settings-actions">
         <div class="settings-status"><span class="tiny dim">导出内容不包含站点密码与加密会话</span></div>
@@ -3667,10 +3766,17 @@ function bindGlobal() {
       setTimeout(() => btn.classList.remove('refreshing'), 600);
     }
   });
+  syncThemeButton();
+  document.getElementById('themeToggleBtn')?.addEventListener('click', () => setTheme(!isDarkTheme()));
   document.getElementById('syncAllBtn').addEventListener('click', syncAll);
   document.getElementById('addSiteBtn').addEventListener('click', () => openSiteModal());
 
   document.addEventListener('click', async (e) => {
+    const colMenu = document.getElementById('columnMenu');
+    if (colMenu && colMenu.classList.contains('show') && !e.target.closest('.dropdown')) {
+      colMenu.classList.remove('show');
+      document.querySelector('[data-action="toggle-columns"]')?.setAttribute('aria-expanded', 'false');
+    }
     const copy = e.target.closest('[data-copy]');
     if (copy) { await copyText(copy.dataset.copy); toast('已复制到剪贴板', 'ok', 1800); return; }
     const el = e.target.closest('[data-action]');
@@ -3720,6 +3826,13 @@ function bindGlobal() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (activePopover) { e.preventDefault(); closeActivePopover(true); return; }
+    const colMenu = document.getElementById('columnMenu');
+    if (colMenu && colMenu.classList.contains('show')) {
+      e.preventDefault();
+      colMenu.classList.remove('show');
+      document.querySelector('[data-action="toggle-columns"]')?.setAttribute('aria-expanded', 'false');
+      return;
+    }
     if (activeMenu) { e.preventDefault(); closeMenu(false, true); return; }
     if (document.getElementById('modalRoot').firstElementChild) { e.preventDefault(); closeModal('escape'); }
   });
