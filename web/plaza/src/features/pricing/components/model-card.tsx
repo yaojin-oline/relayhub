@@ -1,0 +1,484 @@
+import { ChevronRight } from 'lucide-react'
+import { memo, useMemo, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { CopyButton } from '@/components/copy-button'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { getLobeIcon, resolveBrandIconKey } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
+import {
+  formatCompactCount,
+  getEffectiveModelPerf,
+  getEffectiveModelPricing,
+  getOfferSiteName,
+  sortOffersByPrice,
+} from '@/plaza/pricing-helpers'
+import type { PlazaModel } from '@/plaza/types'
+
+import { DEFAULT_TOKEN_UNIT, FILTER_ALL } from '../constants'
+import { useBillingTime } from '../hooks/use-billing-time'
+import {
+  getCardExamplePrice,
+  getDynamicDisplayGroupRatio,
+  getDynamicPriceUnitLabelKey,
+  getDynamicPricingSummary,
+  isUnconfiguredTaskUsageModel,
+} from '../lib/dynamic-price'
+import { parseTags } from '../lib/filters'
+import { isTokenBasedModel } from '../lib/model-helpers'
+import { withBasePricing } from '../lib/plugin-pricing'
+import { formatPrice, formatRequestPrice } from '../lib/price'
+import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
+import type { PriceType, TokenUnit } from '../types'
+import { ModelBillingModeBadge } from './model-billing-mode-badge'
+import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
+
+export interface ModelCardProps {
+  model: PlazaModel
+  onClick: (modelName: string) => void
+  priceRate?: number
+  usdExchangeRate?: number
+  tokenUnit?: TokenUnit
+  showRechargePrice?: boolean
+  selectedGroup?: string
+  perf?: ModelPerfBadgeData
+}
+
+export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
+  const { t, i18n } = useTranslation()
+  const tokenUnit = props.tokenUnit ?? DEFAULT_TOKEN_UNIT
+  const priceRate = props.priceRate ?? 1
+  const usdExchangeRate = props.usdExchangeRate ?? 1
+  const showRechargePrice = props.showRechargePrice ?? false
+  const scopedSite =
+    props.selectedGroup && props.selectedGroup !== FILTER_ALL
+      ? props.selectedGroup
+      : undefined
+
+  const model = useMemo(() => withBasePricing(props.model), [props.model])
+  const effectivePricing = useMemo(
+    () => getEffectiveModelPricing(props.model, scopedSite),
+    [props.model, scopedSite]
+  )
+  const localPerf = useMemo(
+    () => getEffectiveModelPerf(props.model, scopedSite),
+    [props.model, scopedSite]
+  )
+
+  const resolvedPerf = useMemo<ModelPerfBadgeData | undefined>(() => {
+    const upstream = props.perf
+    const hasUpstream = Boolean(
+      upstream &&
+        ((upstream.avg_latency_ms ?? 0) > 0 ||
+          (upstream.avg_tps ?? 0) > 0 ||
+          (upstream.success_rate != null &&
+            Number.isFinite(upstream.success_rate)) ||
+          (upstream.recent_success_series?.length ?? 0) > 0)
+    )
+    if (hasUpstream) {
+      return {
+        ...upstream,
+        avg_latency_ms: upstream?.avg_latency_ms ?? localPerf.avgLatencyMs,
+        avg_tps: upstream?.avg_tps ?? localPerf.avgTps,
+      }
+    }
+    if (!localPerf.hasData) return undefined
+    return {
+      avg_latency_ms: localPerf.avgLatencyMs,
+      avg_tps: localPerf.avgTps,
+      success_rate: null,
+      source: 'usage_records',
+      window_label: localPerf.latencyWindow ?? '30d',
+    }
+  }, [props.perf, localPerf])
+
+  const isTokenBased =
+    effectivePricing.mode === 'token' ||
+    (effectivePricing.mode === 'unpriced' && isTokenBasedModel(model))
+  const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
+  const tags = parseTags(props.model.tags)
+  const sites = useMemo(
+    () => sortOffersByPrice(effectivePricing.scopedOffers).map(getOfferSiteName),
+    [effectivePricing.scopedOffers]
+  )
+  const fallbackGroups = props.model.enable_groups || []
+  const displaySites = sites.length > 0 ? sites : fallbackGroups
+  const endpoints = props.model.supported_endpoint_types || []
+
+  const iconKey = resolveBrandIconKey(
+    props.model.icon,
+    props.model.vendor_icon,
+    props.model.vendor_name,
+    props.model.model_name
+  )
+  const modelIcon = iconKey ? getLobeIcon(iconKey, 28) : null
+  const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
+  const isUnconfiguredTaskUsage = isUnconfiguredTaskUsageModel(model)
+  const billingTime = useBillingTime(model.billing_expr)
+  const currency = useSystemConfigStore((state) => state.config.currency)
+  const dynamicPriceOptions = useMemo(
+    () => ({
+      now: billingTime === undefined ? undefined : new Date(billingTime),
+      tokenUnit,
+      showRechargePrice,
+      priceRate,
+      usdExchangeRate,
+      groupRatioMultiplier: getDynamicDisplayGroupRatio(model, scopedSite),
+    }),
+    [
+      model,
+      scopedSite,
+      billingTime,
+      tokenUnit,
+      showRechargePrice,
+      priceRate,
+      usdExchangeRate,
+    ]
+  )
+  const dynamicSummary = useMemo(
+    () => getDynamicPricingSummary(model, dynamicPriceOptions),
+    // Currency is read indirectly by the price formatter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model, dynamicPriceOptions, currency]
+  )
+  const cardExamplePrice = useMemo(
+    () => getCardExamplePrice(model, dynamicPriceOptions),
+    // Currency is read indirectly by the price formatter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model, dynamicPriceOptions, currency]
+  )
+
+  let priceSummary: ReactNode
+  if (dynamicSummary) {
+    const cacheReadEntries = dynamicSummary.secondaryEntries.filter(
+      (entry) => entry.field === 'cacheReadPrice' && entry.unit === 'token'
+    )
+    if (dynamicSummary.isSpecialExpression) {
+      priceSummary = (
+        <div className='col-span-full min-w-0'>
+          <span className='text-warning'>
+            {t('Special billing expression')}
+          </span>
+          <code className='text-muted-foreground mt-1 line-clamp-2 block font-mono text-xs break-all'>
+            {dynamicSummary.rawExpression}
+          </code>
+        </div>
+      )
+    } else if (
+      dynamicSummary.primaryEntries.length > 0 ||
+      cacheReadEntries.length > 0
+    ) {
+      priceSummary = (
+        <>
+          {[
+            dynamicSummary.primaryEntries.slice(
+              0,
+              dynamicSummary.providerCount ? 2 : undefined
+            ),
+            cacheReadEntries,
+          ]
+            .flat()
+            .map((entry) => {
+              const unitLabelKey = getDynamicPriceUnitLabelKey(entry)
+              const unitLabel = taskUsageUnitLabel(
+                entry,
+                i18n.language,
+                unitLabelKey ? t(unitLabelKey) : tokenUnitLabel
+              )
+              const label =
+                entry.labelKind !== 'schema'
+                  ? t(entry.shortLabel)
+                  : taskPriceLabel(
+                      entry.description,
+                      entry.shortLabel,
+                      i18n.language
+                    )
+              return (
+                <div
+                  key={entry.key}
+                  className={cn(
+                    'flex min-w-0 flex-col gap-1',
+                    dynamicSummary.isTaskUsage && 'col-span-full'
+                  )}
+                >
+                  {label && (
+                    <span className='text-muted-foreground text-xs break-words whitespace-normal'>
+                      {label}
+                    </span>
+                  )}
+                  <span className='flex flex-wrap items-baseline gap-x-1 font-mono text-sm font-semibold tabular-nums'>
+                    <span>{entry.formattedRange ?? entry.formatted}</span>
+                    <span className='text-muted-foreground text-xs font-normal whitespace-nowrap'>
+                      {' '}
+                      / {unitLabel}
+                    </span>
+                  </span>
+                </div>
+              )
+            })}
+          {dynamicSummary.isTimePricing && (
+            <span className='text-muted-foreground col-span-full text-xs'>
+              {t('Current period price')}
+            </span>
+          )}
+          {dynamicSummary.isMixedBilling && (
+            <span className='text-muted-foreground col-span-full text-xs'>
+              {t('Token or per-call pricing')}
+            </span>
+          )}
+          {cardExamplePrice && (
+            <span className='text-muted-foreground col-span-full text-xs break-words'>
+              {cardExamplePrice.label} ≈ {cardExamplePrice.formatted}
+            </span>
+          )}
+          {dynamicSummary.isTaskUsage &&
+            dynamicSummary.tierCount > 1 &&
+            dynamicSummary.tier?.label &&
+            !dynamicSummary.primaryEntries.some(
+              (entry) => entry.formattedRange
+            ) && (
+              <span className='text-muted-foreground col-span-full text-xs break-words'>
+                ({dynamicSummary.tier.label})
+              </span>
+            )}
+        </>
+      )
+    } else {
+      priceSummary = (
+        <span className='text-muted-foreground col-span-full'>
+          {dynamicSummary.hasUnconfiguredProviders
+            ? t('Usage-based billing · price not configured')
+            : t('Dynamic Pricing')}
+        </span>
+      )
+    }
+  } else if (isUnconfiguredTaskUsage) {
+    priceSummary = (
+      <span className='text-muted-foreground col-span-full'>
+        {t('Usage-based billing · price not configured')}
+      </span>
+    )
+  } else if (effectivePricing.mode === 'unpriced') {
+    priceSummary = (
+      <span className='text-muted-foreground col-span-full text-xs'>
+        {t('Unpriced')}
+      </span>
+    )
+  } else if (isTokenBased) {
+    const prices: { type: PriceType; label: string }[] = [
+      { type: 'input', label: t('Input') },
+      { type: 'output', label: t('Output') },
+      ...(effectivePricing.cacheCny != null
+        ? [{ type: 'cache' as const, label: t('Cached') }]
+        : []),
+    ]
+    priceSummary = prices.map((price) => (
+      <div key={price.type} className='flex min-w-0 flex-col gap-1'>
+        <span className='text-muted-foreground text-xs'>{price.label}</span>
+        <span className='font-mono text-sm font-semibold tabular-nums'>
+          {formatPrice(
+            model,
+            price.type,
+            tokenUnit,
+            showRechargePrice,
+            priceRate,
+            usdExchangeRate,
+            scopedSite
+          )}
+          <span className='text-muted-foreground text-xs font-normal'>
+            {' '}
+            / {tokenUnitLabel}
+          </span>
+        </span>
+      </div>
+    ))
+  } else {
+    priceSummary = (
+      <div className='col-span-full flex min-w-0 flex-col gap-1'>
+        <span className='font-mono text-sm font-semibold tabular-nums'>
+          {formatRequestPrice(
+            model,
+            showRechargePrice,
+            priceRate,
+            usdExchangeRate,
+            scopedSite
+          )}
+          <span className='text-muted-foreground text-xs font-normal'>
+            {' '}
+            / {t('request')}
+          </span>
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <Card className='hover:ring-foreground/20 h-full min-w-0 gap-3 transition-colors'>
+      <CardHeader className='flex flex-row items-start gap-3'>
+        <button
+          type='button'
+          onClick={() => props.onClick(props.model.model_name || '')}
+          className='flex min-w-0 flex-1 items-start gap-3 text-left'
+        >
+          <div
+            aria-hidden
+            className='bg-muted/50 flex size-10 shrink-0 items-center justify-center rounded-lg'
+          >
+            {modelIcon || (
+              <span className='text-muted-foreground text-sm font-bold'>
+                {initial}
+              </span>
+            )}
+          </div>
+          <div className='min-w-0 flex-1'>
+            <h3
+              className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
+              title={props.model.model_name}
+            >
+              {props.model.model_name}
+            </h3>
+            {props.model.vendor_name && (
+              <p
+                className='text-muted-foreground mt-1 truncate text-xs'
+                title={props.model.vendor_name}
+              >
+                {props.model.vendor_name}
+              </p>
+            )}
+          </div>
+        </button>
+        <CopyButton
+          value={props.model.model_name}
+          tooltip={t('Copy model name')}
+          className='size-7'
+          iconClassName='size-3.5'
+        />
+      </CardHeader>
+
+      <CardContent className='flex flex-1 flex-col gap-3'>
+        <div className='flex min-w-0 flex-col gap-1.5'>
+          <p className='text-muted-foreground line-clamp-2 text-[13px] leading-5 break-words'>
+            {props.model.description || t('No description available.')}
+          </p>
+          {tags.length > 0 && (
+            <div
+              role='group'
+              aria-label={t('Tags')}
+              className='text-muted-foreground flex min-w-0 items-baseline gap-1.5 text-xs'
+            >
+              <span className='shrink-0'>{t('Tags')}</span>
+              <span className='truncate' title={tags.join(', ')}>
+                {tags.slice(0, 2).join(', ')}
+              </span>
+              {tags.length > 2 && (
+                <span className='shrink-0' title={tags.slice(2).join(', ')}>
+                  +{tags.length - 2}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div
+          role='group'
+          aria-label={t('Pricing')}
+          className='mt-auto flex min-w-0 flex-col gap-1.5'
+        >
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <ModelBillingModeBadge model={props.model} appearance='caption' />
+            {!scopedSite &&
+              effectivePricing.pricedSiteCount > 1 &&
+              effectivePricing.savingsPct != null &&
+              effectivePricing.savingsPct > 0 && (
+                <span className='text-xs font-medium text-emerald-600 dark:text-emerald-400'>
+                  {effectivePricing.pricedSiteCount} 站最低 · 省{' '}
+                  {effectivePricing.savingsPct}%
+                </span>
+              )}
+          </div>
+          <div className='grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-3 gap-y-2'>
+            {priceSummary}
+          </div>
+        </div>
+
+        {(displaySites.length > 0 || endpoints.length > 0) && (
+          <dl
+            className={cn(
+              'grid min-w-0 grid-cols-2 gap-3 text-xs',
+              (displaySites.length === 0 || endpoints.length === 0) &&
+                'grid-cols-1'
+            )}
+          >
+            {displaySites.length > 0 && (
+              <div className='flex min-w-0 items-baseline gap-1.5'>
+                <dt className='text-muted-foreground shrink-0'>站点</dt>
+                <dd className='flex min-w-0 items-baseline gap-1'>
+                  <span className='truncate' title={displaySites.join(', ')}>
+                    {displaySites[0]}
+                  </span>
+                  {displaySites.length > 1 && (
+                    <span
+                      className='text-muted-foreground shrink-0'
+                      title={displaySites.slice(1).join(', ')}
+                    >
+                      +{displaySites.length - 1}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            )}
+            {endpoints.length > 0 && (
+              <div className='flex min-w-0 items-baseline gap-1.5'>
+                <dt className='text-muted-foreground shrink-0'>
+                  {t('Endpoints')}
+                </dt>
+                <dd className='flex min-w-0 items-baseline gap-1'>
+                  <span className='truncate' title={endpoints.join(', ')}>
+                    {endpoints.slice(0, 2).join(', ')}
+                  </span>
+                  {endpoints.length > 2 && (
+                    <span
+                      className='text-muted-foreground shrink-0'
+                      title={endpoints.slice(2).join(', ')}
+                    >
+                      +{endpoints.length - 2}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </CardContent>
+
+      <CardFooter className='mt-auto border-0 bg-transparent pt-0'>
+        <ModelPerfBadge
+          perf={resolvedPerf}
+          className='border-border/60 border-t pt-2'
+        >
+          <div className='flex shrink-0 items-center gap-1'>
+            {localPerf.requests30d > 0 && (
+              <span
+                title='近30天聚合请求量'
+                className='text-muted-foreground hidden font-mono text-[11px] sm:inline'
+              >
+                {formatCompactCount(localPerf.requests30d)}
+              </span>
+            )}
+            <Button
+              type='button'
+              variant='ghost'
+              size='sm'
+              onClick={() => props.onClick(props.model.model_name || '')}
+            >
+              {t('Details')}
+              <ChevronRight aria-hidden className='size-3.5' />
+            </Button>
+          </div>
+        </ModelPerfBadge>
+      </CardFooter>
+    </Card>
+  )
+})

@@ -1,0 +1,30 @@
+# runtime data (contains credentials)
+/data/
+/_test/
+/dist/
+
+# extracted reference sources
+/_ref/
+
+# build artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# plaza sub-app deps
+/web/plaza/node_modules/
+
+# local build output
+/relayhub
+# reference source archives
+*.zip
+# bundled solver binary
+/tools/cfsolve/challenge

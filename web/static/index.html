@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09090b">
+  <title>RelayHub · 中转站管家</title>
+  <script>
+    try {
+      if (localStorage.getItem('rh-shell-sidebar-collapsed-v1') === '1') {
+        document.documentElement.classList.add('rh-sidebar-collapsed');
+      }
+    } catch (e) {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d0d10'/%3E%3Cpath d='M18 40c0-8 6-14 14-14h4v-8l14 12-14 12v-8h-4c-4 0-7 3-7 7v3h-7z' fill='%232563eb'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/shell.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app" class="rh-app">
+  <div id="rhShellHost" class="rh-shell-host"></div>
+
+  <main class="rh-main" id="rhMain">
+    <header class="rh-topbar">
+      <div class="rh-topbar-leading">
+        <button type="button" class="rh-burger-btn" id="rhBurgerBtn" aria-label="切换侧边栏" aria-expanded="true" aria-controls="rhSidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <div class="rh-topbar-titles">
+          <h1 class="rh-page-title" id="pageTitle">仪表盘</h1>
+          <p class="rh-page-sub" id="pageSub">聚合所有中转站的余额、消耗与模型价格</p>
+        </div>
+      </div>
+      <div class="rh-top-actions">
+        <button type="button" class="rh-btn ghost" id="refreshBtn" title="刷新当前页面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
+          <span>刷新</span>
+        </button>
+        <button type="button" class="rh-btn accent" id="syncAllBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0113.66-5.66L20 8"/><path d="M20 4v4h-4M20 12a8 8 0 01-13.66 5.66L4 16"/><path d="M4 20v-4h4"/></svg>
+          <span>同步全部</span>
+        </button>
+        <button type="button" class="rh-btn primary" id="addSiteBtn">＋ 添加中转站</button>
+      </div>
+    </header>
+    <div class="rh-view" id="view" tabindex="-1"></div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="popoverRoot"></div>
+<div id="toastRoot" aria-live="polite" aria-atomic="false"></div>
+
+<script src="/static/shell.js" defer></script>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

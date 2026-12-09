@@ -1,0 +1,158 @@
+package main
+
+import (
+	"strings"
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"relayhub/internal/adapters"
+	"relayhub/internal/api"
+	"relayhub/internal/secure"
+	"relayhub/internal/service"
+	"relayhub/internal/store"
+)
+
+func main() {
+	var (
+		webMode = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
+		addr    = flag.String("addr", "127.0.0.1:8787", "监听地址")
+		dataDir = flag.String("data-dir", "data", "数据目录")
+		open    = flag.Bool("open", false, "启动后打开默认浏览器")
+	)
+	flag.Parse()
+
+	absData, err := filepath.Abs(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.MkdirAll(absData, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	logPath := filepath.Join(absData, "relayhub.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err == nil {
+		log.SetOutput(io.MultiWriter(logFile, os.Stdout))
+		defer logFile.Close()
+	}
+
+	st, err := store.Open(filepath.Join(absData, "relayhub.db"))
+	if err != nil {
+		log.Fatalf("打开数据库失败: %v", err)
+	}
+	defer st.Close()
+
+	keyring, err := secure.LoadKeyring(filepath.Join(absData, "secret.key"))
+	if err != nil {
+		log.Fatalf("加载密钥失败: %v", err)
+	}
+	rulesPath := filepath.Join(absData, "domain_rules.json")
+	if _, err := os.Stat(rulesPath); os.IsNotExist(err) {
+		_ = os.WriteFile(rulesPath, []byte(adapters.DefaultRulesJSON()), 0o644)
+	}
+
+	mgr, err := service.NewManager(st, keyring, absData)
+	if err != nil {
+		log.Fatalf("初始化失败: %v", err)
+	}
+	mgr.MigratePlaintextTokens()
+
+	listener, actualAddr, err := listenWithFallback(*addr)
+	if err != nil {
+		log.Fatalf("监听 %s 失败: %v", *addr, err)
+	}
+	var handler http.Handler = api.New(mgr, absData).Handler()
+	if cred := os.Getenv("RELAYHUB_AUTH"); cred != "" {
+		handler = basicAuth(cred, handler)
+		log.Printf("已启用 HTTP Basic Auth（用户: %s）", strings.SplitN(cred, ":", 2)[0])
+	}
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+			log.Printf("HTTP 服务退出: %v", err)
+		}
+	}()
+	mgr.StartScheduler(ctx)
+
+	url := "http://" + actualAddr
+	log.Printf("RelayHub 已启动: %s  (数据目录: %s)", url, absData)
+
+	if !*webMode && runtime.GOOS == "windows" {
+		webviewData := filepath.Join(absData, "webview2")
+		_ = os.MkdirAll(webviewData, 0o755)
+		if openNativeWindow(url, webviewData) {
+			cancel()
+			shutdown(server)
+			return
+		}
+		log.Printf("WebView2 不可用，改用默认浏览器")
+		openBrowser(url)
+	} else if *open {
+		openBrowser(url)
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	cancel()
+	shutdown(server)
+}
+
+func shutdown(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+}
+
+func listenWithFallback(addr string) (net.Listener, string, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err == nil {
+		return ln, ln.Addr().String(), nil
+	}
+	host, port, splitErr := net.SplitHostPort(addr)
+	if splitErr != nil || host != "127.0.0.1" {
+		return nil, "", err
+	}
+	var p int
+	fmt.Sscanf(port, "%d", &p)
+	for i := 1; i <= 10; i++ {
+		candidate := fmt.Sprintf("%s:%d", host, p+i)
+		ln, e := net.Listen("tcp", candidate)
+		if e == nil {
+			return ln, ln.Addr().String(), nil
+		}
+	}
+	return nil, "", err
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	if cmd != nil {
+		_ = cmd.Start()
+	}
+}
