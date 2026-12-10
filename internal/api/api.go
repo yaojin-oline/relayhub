@@ -24,13 +24,15 @@ import (
 	"relayhub/internal/netx"
 	"relayhub/internal/service"
 	"relayhub/internal/store"
+	"relayhub/internal/telemetry"
 	"relayhub/web"
 )
 
 type Server struct {
-	mgr     *service.Manager
-	dataDir string
-	handler http.Handler
+	mgr       *service.Manager
+	dataDir   string
+	handler   http.Handler
+	telemetry *telemetry.Reporter
 }
 
 type envelope struct {
@@ -48,6 +50,8 @@ func New(mgr *service.Manager, dataDir string) *Server {
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
+
+func (s *Server) SetTelemetry(r *telemetry.Reporter) { s.telemetry = r }
 
 func (s *Server) withCommon(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +114,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	s.notificationRoutes(mux)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	mux.HandleFunc("GET /api/telemetry/status", s.handleTelemetryStatus)
+	mux.HandleFunc("POST /api/telemetry/toggle", s.handleTelemetryToggle)
+	mux.HandleFunc("POST /api/telemetry/reset-id", s.handleTelemetryReset)
 	mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
 	mux.HandleFunc("GET /api/proxy/nodes", s.handleProxyNodes)
 	mux.HandleFunc("POST /api/proxy/refresh", s.handleProxyRefresh)
@@ -559,6 +566,46 @@ func (s *Server) publicSettings() model.Settings {
 	return live
 }
 
+func (s *Server) handleTelemetryStatus(w http.ResponseWriter, r *http.Request) {
+	if s.telemetry == nil {
+		writeError(w, http.StatusServiceUnavailable, "telemetry unavailable")
+		return
+	}
+	writeOK(w, s.telemetry.Status())
+}
+func (s *Server) handleTelemetryToggle(w http.ResponseWriter, r *http.Request) {
+	if s.telemetry == nil {
+		writeError(w, http.StatusServiceUnavailable, "telemetry unavailable")
+		return
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	settings := s.mgr.Settings()
+	settings.TelemetryEnabled = in.Enabled
+	if err := s.mgr.SaveSettings(r.Context(), settings); err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	s.telemetry.SetEnabled(in.Enabled)
+	writeOK(w, s.telemetry.Status())
+}
+func (s *Server) handleTelemetryReset(w http.ResponseWriter, r *http.Request) {
+	if s.telemetry == nil {
+		writeError(w, http.StatusServiceUnavailable, "telemetry unavailable")
+		return
+	}
+	if err := s.telemetry.ResetID(); err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	writeOK(w, s.telemetry.Status())
+}
+
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, s.publicSettings())
 }
@@ -645,6 +692,9 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	if err := s.mgr.SaveSettingsWithSecret(r.Context(), settings, strings.TrimSpace(input.CaptchaAPIKey), input.ClearCaptchaAPIKey); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if s.telemetry != nil {
+		s.telemetry.SetEndpoint(settings.TelemetryEndpoint)
 	}
 	// A new or changed subscription is fetched right away so the per-site proxy
 	// switch has nodes to point at without an extra manual refresh.

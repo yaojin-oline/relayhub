@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"relayhub/internal/model"
+	"strings"
 )
 
 func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
@@ -23,6 +24,11 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 	}
 	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
 		return settings, err
+	}
+	// Telemetry was added after existing settings records; absence means the
+	// documented default (enabled), while an explicit false remains opt-out.
+	if !strings.Contains(raw, `"telemetry_enabled"`) {
+		settings.TelemetryEnabled = true
 	}
 	if settings.SyncConcurrency <= 0 {
 		settings.SyncConcurrency = 4

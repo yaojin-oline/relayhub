@@ -172,6 +172,8 @@ type Settings struct {
 	SyncIntervalMinutes        int      `json:"sync_interval_minutes"`
 	ModelSquareIntervalMinutes int      `json:"model_square_interval_minutes"`
 	ModelSyncHour              int      `json:"model_sync_hour"`
+	TelemetryEnabled           bool     `json:"telemetry_enabled"`
+	TelemetryEndpoint          string   `json:"telemetry_endpoint"`
 }
 
 func DefaultSettings() Settings {
@@ -196,6 +198,7 @@ func DefaultSettings() Settings {
 		SyncIntervalMinutes:        5,
 		ModelSquareIntervalMinutes: 5,
 		ModelSyncHour:              1,
+		TelemetryEnabled:           true,
 	}
 }
 

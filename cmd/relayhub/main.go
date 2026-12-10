@@ -23,6 +23,7 @@ import (
 	"relayhub/internal/secure"
 	"relayhub/internal/service"
 	"relayhub/internal/store"
+	"relayhub/internal/telemetry"
 )
 
 func main() {
@@ -76,7 +77,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("监听 %s 失败: %v", *addr, err)
 	}
-	var handler http.Handler = api.New(mgr, absData).Handler()
+	_, installErr := os.Stat(filepath.Join(absData, "install_id"))
+	reporter := telemetry.New(st, absData, mgr.Settings(), log.Default())
+	if os.IsNotExist(installErr) {
+		log.Printf("已启用匿名遥测；可在设置页一键关闭")
+	}
+	reporter.Start(context.Background())
+	defer reporter.Stop()
+	apiServer := api.New(mgr, absData)
+	apiServer.SetTelemetry(reporter)
+	var handler http.Handler = apiServer.Handler()
 	if cred := os.Getenv("RELAYHUB_AUTH"); cred != "" {
 		handler = basicAuth(cred, handler)
 		log.Printf("已启用 HTTP Basic Auth（用户: %s）", strings.SplitN(cred, ":", 2)[0])

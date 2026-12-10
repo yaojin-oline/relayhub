@@ -31,6 +31,7 @@ const state = {
   charts: [],
   syncing: false,
   meta: null,
+  telemetryStatus: null,
 };
 
 let shell = null;
@@ -1465,6 +1466,12 @@ function currentQuery() {
   return parseHash().query;
 }
 
+async function refreshTelemetryBanner(status = null) {
+  const el = document.getElementById('telemetryUpdateBanner');
+  if (!el) return;
+  try { const t = status || await api('/telemetry/status'); if (t?.update_required) { el.textContent = `当前版本低于最低支持版本 ${t.latest_version || ''}，请更新 RelayHub。此提示不会阻断功能。`; el.hidden = false; } else { el.hidden = true; } } catch (_) { el.hidden = true; }
+}
+
 async function renderRoute(forceReload = false) {
   const parsed = parseHash();
   const route = parsed.route;
@@ -1503,6 +1510,7 @@ async function renderRoute(forceReload = false) {
   const meta = PAGE_META[route];
   document.getElementById('pageTitle').textContent = meta.title;
   document.getElementById('pageSub').textContent = meta.sub;
+  refreshTelemetryBanner();
   closeMenu(true);
   closeActivePopover(false, true);
   shell?.closeDrawer({ restoreFocus: false });
@@ -3036,6 +3044,7 @@ function normalizeSettingsDraft(s) {
     sync_interval_minutes: num(src.sync_interval_minutes, 5),
     model_square_interval_minutes: num(src.model_square_interval_minutes, 5),
     model_sync_hour: num(src.model_sync_hour, 1),
+    telemetry_endpoint: src.telemetry_endpoint || '',
   };
 }
 
@@ -3059,6 +3068,7 @@ function collectSettingsPanelToDraft() {
   const val = (id) => document.getElementById(id)?.value;
   const el = (id) => document.getElementById(id);
 
+  if (el('telemetryEndpoint')) d.telemetry_endpoint = String(val('telemetryEndpoint') || '').trim();
   if (el('setImpersonate')) d.cf_impersonate = val('setImpersonate');
   if (el('setTimeout')) d.request_timeout = Number(val('setTimeout') || 30);
   if (el('setProxy')) d.proxy = String(val('setProxy') || '').trim();
@@ -3149,6 +3159,19 @@ function proxyStatusText(s) {
   return parts.join(' · ');
 }
 
+function telemetryCardHtml() {
+  const t = state.telemetryStatus || {};
+  const required = !!t.update_required;
+  return `<section class="card pad telemetry-card" style="margin-bottom:14px;border-color:${required ? 'var(--warn-border)' : 'var(--line)'}">
+    ${required ? `<div class="notice warn" role="alert" style="margin-bottom:14px">当前版本低于最低支持版本 ${esc(t.latest_version || '')}，请更新 RelayHub。此提示不会阻断功能。</div>` : ''}
+    <div class="settings-card-head"><div><h3>匿名遥测</h3><p>仅发送匿名统计，帮助改进兼容性。站点域名、账号、密码、token、Cookie、金额、模型名、IP、机器名、用户名、路径和错误堆栈永不上报。</p></div></div>
+    ${switchRowHtml('telemetryEnabled', '发送匿名统计', '默认开启，可随时一键关闭；关闭后不会发送心跳。配置拉取仍可用。', !!t.enabled)}
+    <div class="field" style="margin-top:12px"><label>遥测端点（可选）</label><input class="input" id="telemetryEndpoint" value="${esc(state.settingsDraft?.telemetry_endpoint || '')}" placeholder="留空使用官方默认端点"><span class="hint">仅接受 HTTPS 端点；不会改变上报字段。</span></div>
+    <div class="preview-box tiny" style="margin-top:12px"><div class="flex gap-8" style="align-items:center;flex-wrap:wrap"><span class="dim">安装 ID</span><code id="telemetryInstallID">${esc(t.install_id || '')}</code><button type="button" class="btn small ghost" id="copyTelemetryID">${icon('copy',13)} 复制</button><button type="button" class="btn small ghost" id="resetTelemetryID">重置</button></div><div class="hint" style="margin-top:8px">端点：${esc(t.endpoint || '')} · 上次上报：${esc(t.last_beat_at || '尚未上报')}</div></div>
+    ${t.update_available && !required ? `<div class="notice info" style="margin-top:12px">有新版本可用：${esc(t.latest_version || '')}</div>` : ''}
+  </section>`;
+}
+
 function settingsSectionHtml(tab) {
   const d = state.settingsDraft || normalizeSettingsDraft(state.settings);
   const s = state.settings || {};
@@ -3157,7 +3180,7 @@ function settingsSectionHtml(tab) {
 
   if (tab === 'network') {
     const advOpen = !!state.settingsAdvancedCaptchaOpen || !!d.captcha_provider || !!state.settingsSecretDraft.captcha_api_key || !!state.settingsSecretDraft.clear_captcha_api_key;
-    return `<section class="card pad">
+    return `${telemetryCardHtml()}<section class="card pad">
       <div class="settings-card-head">
         <div><h3>网络与验证</h3><p>按连接基础、代理节点池与人机验证分组配置</p></div>
       </div>
@@ -3361,8 +3384,8 @@ function paintSettingsPanel(tab) {
 }
 
 async function renderSettingsPage(tab = 'network') {
-  const [settings, rules, meta, runs] = await Promise.all([
-    api('/settings'), api('/rules'), api('/meta'), api('/sync-runs?limit=30'),
+  const [settings, rules, meta, runs, telemetryStatus] = await Promise.all([
+    api('/settings'), api('/rules'), api('/meta'), api('/sync-runs?limit=30'), api('/telemetry/status'),
   ]);
   state.settings = settings;
   state.settingsDraft = normalizeSettingsDraft(settings);
@@ -3371,6 +3394,8 @@ async function renderSettingsPage(tab = 'network') {
   state.rulesDraft = state.rulesJson;
   state.meta = meta;
   state.syncRuns = runs || [];
+  state.telemetryStatus = telemetryStatus || null;
+  refreshTelemetryBanner(state.telemetryStatus);
 
   const activeTab = resolveSettingsTab(tab || parseHash().sub);
   state.settingsTab = activeTab;
@@ -3424,6 +3449,13 @@ function bindSettingsPanelEvents(tab) {
   panel.addEventListener('change', onFieldChange);
 
   if (tab === 'network') {
+    document.getElementById('telemetryEnabled')?.addEventListener('change', async (e) => {
+      const input = e.currentTarget; input.disabled = true;
+      try { state.telemetryStatus = await api('/telemetry/toggle', {method:'POST', body:{enabled:!!input.checked}}); refreshTelemetryBanner(state.telemetryStatus); toast(input.checked ? '匿名遥测已开启' : '匿名遥测已关闭', 'ok'); paintSettingsPanel('network'); }
+      catch (err) { input.checked = !input.checked; toast(err.message, 'err'); input.disabled = false; }
+    });
+    document.getElementById('copyTelemetryID')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.telemetryStatus?.install_id || ''); toast('安装 ID 已复制','ok',1800); } catch { toast('复制失败，请手动选择安装 ID','warn'); } });
+    document.getElementById('resetTelemetryID')?.addEventListener('click', async () => { if (!confirm('重置后将生成新的安装 ID，继续吗？')) return; try { state.telemetryStatus = await api('/telemetry/reset-id',{method:'POST',body:{}}); paintSettingsPanel('network'); toast('安装 ID 已重置','ok'); } catch (err) { toast(err.message,'err'); } });
     const toggleBtn = document.getElementById('toggleAdvCaptcha');
     const bodyEl = document.getElementById('advCaptchaBody');
     toggleBtn?.addEventListener('click', () => {
