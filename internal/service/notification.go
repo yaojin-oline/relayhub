@@ -17,8 +17,7 @@ import (
 	"relayhub/internal/store"
 )
 
-// This application has one aggregate profile and no user/account table. ID 1
-// denotes the instance owner; never infer identity from a relay site's account.
+// NotifyOwnerID is the initial owner used by legacy callers.
 const NotifyOwnerID int64 = 1
 
 var ErrNotifyTransport = errors.New("通知传输失败（远端详情已隐藏）")
@@ -144,9 +143,9 @@ func (n *notificationService) publish(p model.ProfileState) {
 			continue
 		}
 		select {
-		case n.queue <- model.Notification{UserID: NotifyOwnerID, Event: e}:
+		case n.queue <- model.Notification{UserID: n.m.ownerID(), Event: e}:
 		default:
-			log.Printf("[scheduler] notify: user=%d skipped=queue_full", NotifyOwnerID)
+			log.Printf("[scheduler] notify: user=%d skipped=queue_full", n.m.ownerID())
 		}
 	}
 }
@@ -168,7 +167,7 @@ func (n *notificationService) run(ctx context.Context) {
 			if !s.NotifyEnabled || !notifyEventAllowed(event.Event, s) {
 				continue
 			}
-			reason, err := n.m.store.ReserveNotification(ctx, event, s, n.now())
+			reason, err := n.m.store.ReserveNotification(ctx, event.UserID, event, s, n.now())
 			if err != nil {
 				log.Printf("[scheduler] notify: user=%d reserve_failed", event.UserID)
 			} else if reason != "queued" && reason != "duplicate" {
@@ -224,9 +223,6 @@ func notificationBackoff(failures int) time.Duration {
 }
 
 func (n *notificationService) dispatch(ctx context.Context) {
-	if !n.m.Settings().NotifyEnabled {
-		return
-	}
 	deliveries, err := n.m.store.DueNotifications(ctx, n.now())
 	if err != nil {
 		log.Printf("[scheduler] notify: pending_read_failed")
@@ -236,14 +232,20 @@ func (n *notificationService) dispatch(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		s := n.m.Settings()
+		// The scan is global; channel settings and secrets belong to each delivery's user.
+		mgr, err := n.m.ForUser(ctx, d.UserID)
+		if err != nil {
+			log.Printf("[scheduler] notify: user=%d settings_read_failed", d.UserID)
+			continue
+		}
+		s := mgr.Settings()
 		if !s.NotifyEnabled {
-			return
+			continue
 		}
 		if d.Channel == "email" && !s.SMTPEnabled || d.Channel == "qq" && !s.QQBotEnabled {
 			continue
 		}
-		bound, err := n.m.store.DeliveryStillBound(ctx, d)
+		bound, err := n.m.store.DeliveryStillBound(ctx, d.UserID, d)
 		if err != nil {
 			log.Printf("[scheduler] notify: binding_read_failed")
 			continue
@@ -286,7 +288,7 @@ func (n *notificationService) dispatch(ctx context.Context) {
 	}
 }
 func (n *notificationService) finish(ctx context.Context, d store.NotifyDelivery, status, reason string, attempts int, next time.Time) {
-	if err := n.m.store.FinishNotification(ctx, d.ID, status, reason, attempts, next); err != nil {
+	if err := n.m.store.FinishNotification(ctx, d.UserID, d.ID, status, reason, attempts, next); err != nil {
 		log.Printf("[scheduler] notify: delivery=%d persist_failed", d.ID)
 	}
 }
@@ -331,7 +333,7 @@ func (m *Manager) CreateNotifyBinding(ctx context.Context, channel, address stri
 		return NotifyChallenge{}, err
 	}
 	now := m.notifications.now()
-	if err = m.store.CreateNotifyChallenge(ctx, id, NotifyOwnerID, channel, address, code, now); err != nil {
+	if err = m.store.CreateNotifyChallenge(ctx, id, m.ownerID(), channel, address, code, now); err != nil {
 		return NotifyChallenge{}, err
 	}
 	result := NotifyChallenge{ID: id, ExpiresAt: now.Add(10 * time.Minute).Unix()}
@@ -346,12 +348,12 @@ func (m *Manager) CreateNotifyBinding(ctx context.Context, channel, address stri
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(s.SMTPTimeoutSeconds)*time.Second)
 	defer cancel()
 	if err = notifier.Send(sendCtx, msg); err != nil {
-		_ = m.store.RevokeNotifyChallenge(ctx, NotifyOwnerID, channel, now)
+		_ = m.store.RevokeNotifyChallenge(ctx, m.ownerID(), channel, now)
 		return NotifyChallenge{}, fmt.Errorf("email verification: %w", ErrNotifyTransport)
 	}
 	return result, nil
 }
 func (m *Manager) VerifyNotifyEmail(ctx context.Context, id, code string) error {
-	_, err := m.store.VerifyNotifyCode(ctx, "email", id, strings.ToUpper(strings.TrimSpace(code)), "", "", "owner-email", NotifyOwnerID, time.Now())
+	_, err := m.store.VerifyNotifyCode(ctx, "email", id, strings.ToUpper(strings.TrimSpace(code)), "", "", "owner-email", m.ownerID(), time.Now())
 	return err
 }

@@ -158,22 +158,22 @@ func (m *memoryStore) NotifyBindings(ctx context.Context, userID int64) ([]model
 func (m *memoryStore) UnbindNotify(ctx context.Context, userID int64, channel string, now time.Time) error {
 	panic("unexpected mock call: UnbindNotify")
 }
-func (m *memoryStore) ReserveNotification(ctx context.Context, n model.Notification, cfg model.Settings, now time.Time) (string, error) {
+func (m *memoryStore) ReserveNotification(ctx context.Context, userID int64, n model.Notification, cfg model.Settings, now time.Time) (string, error) {
 	panic("unexpected mock call: ReserveNotification")
 }
 func (m *memoryStore) DueNotifications(ctx context.Context, now time.Time) ([]store.NotifyDelivery, error) {
 	panic("unexpected mock call: DueNotifications")
 }
-func (m *memoryStore) DeliveryStillBound(ctx context.Context, d store.NotifyDelivery) (bool, error) {
+func (m *memoryStore) DeliveryStillBound(ctx context.Context, userID int64, d store.NotifyDelivery) (bool, error) {
 	panic("unexpected mock call: DeliveryStillBound")
 }
-func (m *memoryStore) FinishNotification(ctx context.Context, id int64, status, reason string, attempts int, next time.Time) error {
+func (m *memoryStore) FinishNotification(ctx context.Context, userID, id int64, status, reason string, attempts int, next time.Time) error {
 	panic("unexpected mock call: FinishNotification")
 }
-func (m *memoryStore) RememberQQReply(ctx context.Context, address, group, msgID string, expires time.Time) error {
+func (m *memoryStore) RememberQQReply(ctx context.Context, userID int64, address, group, msgID string, expires time.Time) error {
 	panic("unexpected mock call: RememberQQReply")
 }
-func (m *memoryStore) ReserveQQReply(ctx context.Context, d *store.NotifyDelivery, now time.Time) error {
+func (m *memoryStore) ReserveQQReply(ctx context.Context, userID int64, d *store.NotifyDelivery, now time.Time) error {
 	panic("unexpected mock call: ReserveQQReply")
 }
 func (m *memoryStore) InsertSnapshot(ctx context.Context, userID int64, snap *model.Snapshot) error {

@@ -172,23 +172,24 @@ CREATE TABLE IF NOT EXISTS profile_days (
 );
 
 CREATE TABLE IF NOT EXISTS user_notify_binding (
- user_id BIGINT NOT NULL DEFAULT 1, channel TEXT NOT NULL CHECK(channel IN ('email','qq')),
+ user_id INTEGER NOT NULL DEFAULT 1, channel TEXT NOT NULL CHECK(channel IN ('email','qq')),
  address TEXT NOT NULL DEFAULT '', verify_code TEXT NOT NULL DEFAULT '',
  verified_at INTEGER, created_at INTEGER NOT NULL, group_id TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(user_id,channel), UNIQUE(channel,address,group_id)
 );
 CREATE TABLE IF NOT EXISTS notify_challenge (
- id TEXT PRIMARY KEY, user_id BIGINT NOT NULL DEFAULT 1, channel TEXT NOT NULL,
+ id TEXT PRIMARY KEY, user_id INTEGER NOT NULL DEFAULT 1, channel TEXT NOT NULL,
  address TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, group_id TEXT NOT NULL DEFAULT '',
  expires_at INTEGER NOT NULL, used_at INTEGER, revoked_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0,
  created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS notify_attempt_limit (
-    user_id BIGINT NOT NULL DEFAULT 1,
- actor TEXT PRIMARY KEY, window INTEGER NOT NULL, attempts INTEGER NOT NULL
+ user_id INTEGER NOT NULL DEFAULT 1,
+ actor TEXT NOT NULL, window INTEGER NOT NULL, attempts INTEGER NOT NULL,
+ PRIMARY KEY(user_id,actor)
 );
 CREATE TABLE IF NOT EXISTS notify_event (
- id INTEGER PRIMARY KEY, user_id BIGINT NOT NULL DEFAULT 1, day TEXT NOT NULL,
+ id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL DEFAULT 1, day TEXT NOT NULL,
  level TEXT NOT NULL, category TEXT NOT NULL, site_id INTEGER NOT NULL DEFAULT 0,
  payload TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
  created_at INTEGER NOT NULL, quota_day TEXT NOT NULL,
@@ -196,7 +197,7 @@ CREATE TABLE IF NOT EXISTS notify_event (
 );
 CREATE INDEX IF NOT EXISTS idx_notify_quota ON notify_event(user_id,quota_day,status);
 CREATE TABLE IF NOT EXISTS notify_delivery (
-    user_id BIGINT NOT NULL DEFAULT 1,
+ user_id INTEGER NOT NULL DEFAULT 1,
  id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL REFERENCES notify_event(id),
  channel TEXT NOT NULL, address TEXT NOT NULL, group_id TEXT NOT NULL DEFAULT '',
  binding_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
@@ -206,10 +207,10 @@ CREATE TABLE IF NOT EXISTS notify_delivery (
 );
 CREATE INDEX IF NOT EXISTS idx_notify_pending ON notify_delivery(status,next_attempt);
 CREATE TABLE IF NOT EXISTS notify_qq_reply (
-    user_id BIGINT NOT NULL DEFAULT 1,
+ user_id INTEGER NOT NULL DEFAULT 1,
  address TEXT NOT NULL, group_id TEXT NOT NULL, msg_id TEXT NOT NULL,
  expires_at INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(address,group_id)
+ PRIMARY KEY(user_id,address,group_id)
 );
 
 -- User-prefixed indexes for subsequent scoped queries.

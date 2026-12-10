@@ -3,17 +3,19 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"relayhub/internal/store/migrate"
 )
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings') AND name <> 'idx_sites_owner' AND name NOT LIKE '%_user' ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings','user_notify_binding','notify_challenge','notify_attempt_limit','notify_event','notify_delivery','notify_qq_reply') AND name <> 'idx_sites_owner' AND name NOT LIKE '%_user' ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,6 +26,7 @@ func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 		if err := rows.Scan(&r[0], &r[1], &r[2], &r[3]); err != nil {
 			t.Fatal(err)
 		}
+		// Notification table changes are covered by TestNotificationUsersMigration.
 		// Ignore the intentional ownership columns when comparing legacy schema.
 		r[3] = strings.ReplaceAll(r[3], ", owner_id INTEGER NOT NULL DEFAULT 1", "")
 		r[3] = strings.ReplaceAll(r[3], ", user_id INTEGER NOT NULL DEFAULT 1", "")
@@ -79,7 +82,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 6 {
+	if cipher != "v1:unchanged" || count != 1 || version != 7 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 	if site, err := st.GetSite(ctx, 1, 17); err != nil || site == nil || site.Account != "legacy" {
@@ -189,5 +192,122 @@ func TestUsageHistoryMigrationFollowsSiteOwner(t *testing.T) {
 	}
 	if cursor, err := st.GetLogCursor(ctx, 2, 17); err != nil || cursor.WatermarkTS != 123 {
 		t.Fatalf("migrated cursor=%+v err=%v", cursor, err)
+	}
+}
+
+func TestNotificationUsersMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "version6.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	names, err := fs.Glob(migrate.Files, "sqlite/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if strings.Contains(name, "0007_") {
+			continue
+		}
+		script, err := migrate.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, string(script)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,applied_at TEXT);
+ INSERT INTO schema_migrations(version) VALUES(1),(2),(3),(4),(5),(6);
+ INSERT INTO user_notify_binding(user_id,channel,address,verify_code,verified_at,created_at) VALUES(2,'qq','member-open','hash',123,120);
+ INSERT INTO notify_challenge(id,user_id,channel,address,code_hash,expires_at,created_at) VALUES('challenge',2,'qq','','hash',9999999999,120);
+ INSERT INTO notify_event(id,user_id,day,level,category,payload,status,created_at,quota_day) VALUES(17,2,'2026-12-10','warning','spike','{}','queued',120,'2026-12-10');
+ INSERT INTO notify_delivery(id,event_id,channel,address,binding_at,attempts,next_attempt,reply_id,reply_seq) VALUES(19,17,'qq','member-open',123,2,456,'reply',3);
+ INSERT INTO notify_qq_reply(address,group_id,msg_id,expires_at,seq) VALUES('member-open','','reply',9999999999,3),('legacy-open','','legacy-reply',9999999999,1);
+ INSERT INTO notify_attempt_limit(actor,window,attempts) VALUES('verify:actor',123,4);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(ctx, Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"user_notify_binding", "notify_challenge", "notify_event", "notify_delivery", "notify_qq_reply", "notify_attempt_limit"} {
+		rows, err := st.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for rows.Next() {
+			var cid, notnull, pk int
+			var name, kind string
+			var def sql.NullString
+			if err := rows.Scan(&cid, &name, &kind, &notnull, &def, &pk); err != nil {
+				t.Fatal(err)
+			}
+			if name == "user_id" {
+				found = true
+				if kind != "INTEGER" || notnull != 1 || !def.Valid || def.String != "1" {
+					t.Fatalf("%s user_id type=%s notnull=%d default=%v", table, kind, notnull, def)
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+		if !found {
+			t.Fatalf("%s lacks user_id", table)
+		}
+	}
+	deliveries, err := st.DueNotifications(ctx, time.Unix(999, 0))
+	if err != nil || len(deliveries) != 1 || deliveries[0].ID != 19 || deliveries[0].Notification.ID != 17 || deliveries[0].UserID != 2 || deliveries[0].Attempts != 2 || deliveries[0].ReplyID != "reply" || deliveries[0].ReplySeq != 3 {
+		t.Fatalf("migrated deliveries=%+v err=%v", deliveries, err)
+	}
+	if bound, err := st.DeliveryStillBound(ctx, 2, deliveries[0]); err != nil || !bound {
+		t.Fatalf("migrated binding=%v err=%v", bound, err)
+	}
+	for _, tc := range []struct {
+		table, filter string
+		uid           int64
+	}{{"notify_qq_reply", "address='member-open'", 2}, {"notify_qq_reply", "address='legacy-open'", 1}, {"notify_attempt_limit", "actor='verify:actor'", 1}, {"notify_challenge", "id='challenge'", 2}} {
+		var uid int64
+		if err := st.db.QueryRowContext(ctx, `SELECT user_id FROM `+tc.table+` WHERE `+tc.filter).Scan(&uid); err != nil || uid != tc.uid {
+			t.Fatalf("%s user=%d err=%v", tc.table, uid, err)
+		}
+	}
+	var seq, attempts int
+	if err := st.db.QueryRowContext(ctx, `SELECT seq FROM notify_qq_reply WHERE user_id=2 AND address='member-open'`).Scan(&seq); err != nil || seq != 3 {
+		t.Fatalf("reply seq=%d err=%v", seq, err)
+	}
+	if err := st.db.QueryRowContext(ctx, `SELECT attempts FROM notify_attempt_limit WHERE user_id=1 AND actor='verify:actor'`).Scan(&attempts); err != nil || attempts != 4 {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
+	}
+	rows, err := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() {
+		t.Fatal("migration broke foreign key")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	if err := st.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close(ctx)
+	deliveries, err = reopened.DueNotifications(ctx, time.Unix(999, 0))
+	if err != nil || len(deliveries) != 1 || deliveries[0].UserID != 2 {
+		t.Fatalf("reopened deliveries=%+v err=%v", deliveries, err)
 	}
 }

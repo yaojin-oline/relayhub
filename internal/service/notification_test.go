@@ -36,11 +36,11 @@ func TestNotificationReserveDedupLimitAndUnbound(t *testing.T) {
 	cfg.NotifyDailyLimit = 1
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
 	ev := model.Notification{UserID: 1, Event: model.ProfileEvent{Day: "2026-12-09", Level: "warning", Category: "spike"}}
-	reason, err := st.ReserveNotification(context.Background(), ev, cfg, now)
+	reason, err := st.ReserveNotification(context.Background(), 1, ev, cfg, now)
 	if err != nil || reason != "unbound" {
 		t.Fatalf("want unbound, got %q %v", reason, err)
 	}
-	if _, err = st.ReserveNotification(context.Background(), ev, cfg, now); err != nil {
+	if _, err = st.ReserveNotification(context.Background(), 1, ev, cfg, now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -88,5 +88,83 @@ func TestSMTPNotifierUsesInjectedFake(t *testing.T) {
 	err := n.Send(context.Background(), NotifyMessage{Delivery: store.NotifyDelivery{Address: "to@example.com"}, Text: "fake"})
 	if err != nil || !called {
 		t.Fatalf("fake SMTP failed: %v called=%v", err, called)
+	}
+}
+
+type captureNotification struct {
+	send func(NotifyMessage)
+}
+
+func (c captureNotification) Name() string { return "email" }
+func (c captureNotification) Send(_ context.Context, msg NotifyMessage) error {
+	c.send(msg)
+	return nil
+}
+
+func TestNotificationDispatchUsesDeliveryUser(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, store.Options{Path: t.TempDir() + "/dispatch.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(ctx)
+	now := time.Now()
+	cfg := model.DefaultSettings()
+	cfg.NotifyEnabled = true
+	cfg.SMTPEnabled = true
+	cfg.SMTPFrom = "member@example.com"
+	if err := st.SaveSettings(ctx, 2, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateNotifyChallenge(ctx, "member-email", 2, "email", "member@example.com", "CODE", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.VerifyNotifyCode(ctx, "email", "member-email", "CODE", "", "", "member", 2, now); err != nil {
+		t.Fatal(err)
+	}
+	event := model.Notification{Event: model.ProfileEvent{Day: model.LocalDay(now), Level: "warning", Category: "spike"}}
+	if reason, err := st.ReserveNotification(ctx, 2, event, cfg, now); err != nil || reason != "queued" {
+		t.Fatalf("reserve=%s err=%v", reason, err)
+	}
+	// The owner's disabled notifications must not block a member's due delivery.
+	m := New(st)
+	n := m.notifications
+	n.now = func() time.Time { return now }
+	sent := 0
+	n.makeNotifier = func(channel string, settings model.Settings) Notifier {
+		if channel != "email" || settings.SMTPFrom != "member@example.com" {
+			t.Fatalf("wrong user's settings: %s %+v", channel, settings)
+		}
+		return captureNotification{send: func(msg NotifyMessage) {
+			sent++
+			if msg.Delivery.UserID != 2 || msg.Delivery.Notification.UserID != 2 || msg.Delivery.Address != "member@example.com" {
+				t.Fatalf("wrong recipient: %+v", msg.Delivery)
+			}
+		}}
+	}
+	n.dispatch(ctx)
+	if sent != 1 {
+		t.Fatalf("sent=%d", sent)
+	}
+	due, err := st.DueNotifications(ctx, now)
+	if err != nil || len(due) != 0 {
+		t.Fatalf("finish used wrong owner: %+v err=%v", due, err)
+	}
+}
+
+func TestNotificationPublishUsesManagerUser(t *testing.T) {
+	m := New(nil)
+	m.userID = 2
+	m.settings.NotifyEnabled = true
+	now := time.Now()
+	m.notifications.now = func() time.Time { return now }
+	m.notifications.publish(model.ProfileState{Events: []model.ProfileEvent{{Day: model.LocalDay(now), Level: "warning", Category: "spike"}}})
+	select {
+	case event := <-m.notifications.queue:
+		if event.UserID != 2 {
+			t.Fatalf("published for user=%d", event.UserID)
+		}
+	default:
+		t.Fatal("notification not published")
 	}
 }

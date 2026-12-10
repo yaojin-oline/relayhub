@@ -117,7 +117,7 @@ func TestNotificationDeliveryFailureRollsBackEvent(t *testing.T) {
 	n.Event.Day = "2026-12-09"
 	n.Event.Level = "warning"
 	n.Event.Category = "quota"
-	if _, err := st.ReserveNotification(ctx, n, cfg, now); err == nil {
+	if _, err := st.ReserveNotification(ctx, 1, n, cfg, now); err == nil {
 		t.Fatal("expected delivery failure")
 	}
 	var count int

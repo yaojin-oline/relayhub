@@ -3,6 +3,7 @@ package store
 import "relayhub/internal/model"
 
 type NotifyDelivery struct {
+	UserID                    int64
 	ID                        int64
 	Notification              model.Notification
 	Channel, Address, GroupID string

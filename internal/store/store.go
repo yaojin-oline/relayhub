@@ -28,12 +28,12 @@ type Store interface {
 	VerifyNotifyCode(ctx context.Context, channel, id, code, address, group, actor string, userID int64, now time.Time) (int64, error)
 	NotifyBindings(ctx context.Context, userID int64) ([]model.NotifyBinding, error)
 	UnbindNotify(ctx context.Context, userID int64, channel string, now time.Time) error
-	ReserveNotification(ctx context.Context, n model.Notification, cfg model.Settings, now time.Time) (string, error)
+	ReserveNotification(ctx context.Context, userID int64, n model.Notification, cfg model.Settings, now time.Time) (string, error)
 	DueNotifications(ctx context.Context, now time.Time) ([]NotifyDelivery, error)
-	DeliveryStillBound(ctx context.Context, d NotifyDelivery) (bool, error)
-	FinishNotification(ctx context.Context, id int64, status, reason string, attempts int, next time.Time) error
-	RememberQQReply(ctx context.Context, address, group, msgID string, expires time.Time) error
-	ReserveQQReply(ctx context.Context, d *NotifyDelivery, now time.Time) error
+	DeliveryStillBound(ctx context.Context, userID int64, d NotifyDelivery) (bool, error)
+	FinishNotification(ctx context.Context, userID, id int64, status, reason string, attempts int, next time.Time) error
+	RememberQQReply(ctx context.Context, userID int64, address, group, msgID string, expires time.Time) error
+	ReserveQQReply(ctx context.Context, userID int64, d *NotifyDelivery, now time.Time) error
 	InsertSnapshot(ctx context.Context, userID int64, snap *model.Snapshot) error
 	LatestSnapshots(ctx context.Context, userID int64) (map[int64]model.Snapshot, error)
 	LatestSnapshot(ctx context.Context, userID int64, siteID int64) (*model.Snapshot, error)
