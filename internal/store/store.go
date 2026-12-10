@@ -46,8 +46,8 @@ type Store interface {
 	UpdateSite(ctx context.Context, site *model.Site) error
 	UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar string, quotaPerUnit float64) error
 	UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error
-	UpdateSitePassword(ctx context.Context, id int64, passwordEnc string) error
-	SaveSession(ctx context.Context, id int64, sessionEnc, tokenType string) error
+	UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error
+	SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error
 	UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error
 	UpdateSiteSyncState(ctx context.Context, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error
 	UpdateSiteLastError(ctx context.Context, id int64, lastError string) error

@@ -25,10 +25,10 @@ func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error)
 		name,remark,avatar,base_url,domain,adapter,account,password_enc,currency_rate,
 		quota_per_unit,session_enc,access_token,token_type,use_proxy,status,last_error,checkin_enabled,
 		checked_in_today,last_checkin_date,created_at,updated_at,meta_json)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES(?,?,?,?,?,?,?,CAST(? AS TEXT),?,?,CAST(? AS TEXT),CAST(? AS TEXT),?,?,?,?,?,?,?,?,?,?)`,
 		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
-		site.Account, site.PasswordEnc, site.CurrencyRate, site.QuotaPerUnit,
-		site.SessionEnc, site.AccessToken, site.TokenType, boolInt(site.UseProxy), site.Status, site.LastError,
+		site.Account, nonNilBytes(site.PasswordEnc), site.CurrencyRate, site.QuotaPerUnit,
+		nonNilBytes(site.SessionEnc), nonNilBytes(site.AccessToken), site.TokenType, boolInt(site.UseProxy), site.Status, site.LastError,
 		boolInt(site.CheckinEnabled), boolInt(site.CheckedInToday), site.LastCheckinDay,
 		site.CreatedAt, site.UpdatedAt, site.MetaJSON)
 	if err != nil {
@@ -44,12 +44,12 @@ func (s *Store) UpdateSite(ctx context.Context, site *model.Site) error {
 	defer cancel()
 	site.UpdatedAt = NowISO()
 	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET name=?,remark=?,avatar=?,base_url=?,domain=?,
-		adapter=?,account=?,password_enc=?,currency_rate=?,quota_per_unit=?,use_proxy=?,status=?,
-		last_error=?,session_enc=?,access_token=?,token_type=?,last_log_ts=?,
+		adapter=?,account=?,password_enc=CAST(? AS TEXT),currency_rate=?,quota_per_unit=?,use_proxy=?,status=?,
+		last_error=?,session_enc=CAST(? AS TEXT),access_token=CAST(? AS TEXT),token_type=?,last_log_ts=?,
 		updated_at=?,meta_json=? WHERE id=?`,
 		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
-		site.Account, site.PasswordEnc, site.CurrencyRate, site.QuotaPerUnit, boolInt(site.UseProxy),
-		site.Status, site.LastError, site.SessionEnc, site.AccessToken, site.TokenType,
+		site.Account, nonNilBytes(site.PasswordEnc), site.CurrencyRate, site.QuotaPerUnit, boolInt(site.UseProxy),
+		site.Status, site.LastError, nonNilBytes(site.SessionEnc), nonNilBytes(site.AccessToken), site.TokenType,
 		site.LastLogTS, site.UpdatedAt, site.MetaJSON, site.ID)
 	return err
 }
@@ -76,21 +76,21 @@ func (s *Store) UpdateSiteAdapter(ctx context.Context, id int64, adapter string)
 	return err
 }
 
-func (s *Store) UpdateSitePassword(ctx context.Context, id int64, passwordEnc string) error {
+func (s *Store) UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET password_enc=?, updated_at=? WHERE id=?`,
-		passwordEnc, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET password_enc=CAST(? AS TEXT), updated_at=? WHERE id=?`,
+		nonNilBytes(passwordEnc), NowISO(), id)
 	return err
 }
 
-func (s *Store) SaveSession(ctx context.Context, id int64, sessionEnc, tokenType string) error {
+func (s *Store) SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	// Access tokens live inside the encrypted session blob. Keep the legacy
 	// access_token column empty instead of storing a plaintext copy.
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET session_enc=?, access_token='', token_type=?, updated_at=? WHERE id=?`,
-		sessionEnc, tokenType, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET session_enc=CAST(? AS TEXT), access_token='', token_type=?, updated_at=? WHERE id=?`,
+		nonNilBytes(sessionEnc), tokenType, NowISO(), id)
 	return err
 }
 
@@ -179,10 +179,11 @@ type rowScanner interface {
 
 func scanSite(row rowScanner) (*model.Site, error) {
 	var site model.Site
+	var passwordEnc, sessionEnc, accessToken []byte
 	var checkinEnabled, checkedIn, useProxy int
 	err := row.Scan(&site.ID, &site.Name, &site.Remark, &site.Avatar, &site.BaseURL,
-		&site.Domain, &site.Adapter, &site.Account, &site.PasswordEnc, &site.CurrencyRate,
-		&site.QuotaPerUnit, &site.SessionEnc, &site.AccessToken, &site.TokenType,
+		&site.Domain, &site.Adapter, &site.Account, &passwordEnc, &site.CurrencyRate,
+		&site.QuotaPerUnit, &sessionEnc, &accessToken, &site.TokenType,
 		&useProxy, &site.Status, &site.LastError, &checkinEnabled, &checkedIn, &site.LastCheckinDay,
 		&site.LastLoginAt, &site.LastSyncAt, &site.LastLogTS, &site.CreatedAt,
 		&site.UpdatedAt, &site.MetaJSON)
@@ -192,6 +193,7 @@ func scanSite(row rowScanner) (*model.Site, error) {
 	if err != nil {
 		return nil, err
 	}
+	site.PasswordEnc, site.SessionEnc, site.AccessToken = passwordEnc, sessionEnc, accessToken
 	site.CheckinEnabled = checkinEnabled != 0
 	site.CheckedInToday = checkedIn != 0
 	site.UseProxy = useProxy != 0
@@ -265,4 +267,12 @@ func (s *Store) DebugCounts(ctx context.Context) (map[string]int, error) {
 		out[table] = n
 	}
 	return out, nil
+}
+
+// SQLite binds/scans opaque credential bytes; SQL CAST keeps legacy TEXT storage.
+func nonNilBytes(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
 }

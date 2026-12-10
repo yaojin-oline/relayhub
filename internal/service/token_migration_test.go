@@ -28,7 +28,7 @@ func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 	site := &model.Site{
 		BaseURL: "https://relay.example.com", Domain: "relay.example.com",
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000,
-		Status: "active", AccessToken: "legacy-token", TokenType: "Bearer",
+		Status: "active", AccessToken: []byte("legacy-token"), TokenType: "Bearer",
 	}
 	if _, err := st.CreateSite(context.Background(), site); err != nil {
 		t.Fatal(err)
@@ -43,10 +43,10 @@ func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.AccessToken != "" {
+	if len(loaded.AccessToken) != 0 {
 		t.Fatalf("plaintext token still present: %q", loaded.AccessToken)
 	}
-	raw, err := keyring.Decrypt(loaded.SessionEnc)
+	raw, err := keyring.DecryptBytes(loaded.SessionEnc)
 	if err != nil {
 		t.Fatal(err)
 	}

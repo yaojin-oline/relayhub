@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -373,8 +372,8 @@ func (m *Manager) ListSiteViews(ctx context.Context) ([]SiteView, error) {
 	for _, site := range sites {
 		view := SiteView{
 			Site:         site,
-			HasPassword:  site.PasswordEnc != "",
-			HasSession:   site.SessionEnc != "",
+			HasPassword:  len(site.PasswordEnc) > 0,
+			HasSession:   len(site.SessionEnc) > 0,
 			DetectedType: site.Adapter,
 		}
 		view.Site.Avatar = AvatarURL(site.ID, site.Avatar)
@@ -403,7 +402,7 @@ func (m *Manager) GetSiteView(ctx context.Context, id int64) (*SiteView, error) 
 	if err != nil {
 		return nil, err
 	}
-	view := &SiteView{Site: *site, HasPassword: site.PasswordEnc != "", HasSession: site.SessionEnc != "", DetectedType: site.Adapter}
+	view := &SiteView{Site: *site, HasPassword: len(site.PasswordEnc) > 0, HasSession: len(site.SessionEnc) > 0, DetectedType: site.Adapter}
 	view.Site.Avatar = AvatarURL(site.ID, site.Avatar)
 	if latest != nil {
 		view.Latest = latest
@@ -427,13 +426,13 @@ func (m *Manager) LoginPrimeBudget() time.Duration {
 	return timeout
 }
 
-func (m *Manager) encodeSessionFromInput(baseURL, cookies, accessToken string) (string, bool) {
+func (m *Manager) encodeSessionFromInput(baseURL, cookies, accessToken string) ([]byte, bool) {
 	if strings.TrimSpace(cookies) == "" && strings.TrimSpace(accessToken) == "" {
-		return "", false
+		return nil, false
 	}
 	client, err := netx.New(baseURL, m.Settings(), netx.PickProxy(m.proxyPool(), 0))
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	defer client.Close()
 	client.ImportCookieString(cookies)
@@ -442,11 +441,11 @@ func (m *Manager) encodeSessionFromInput(baseURL, cookies, accessToken string) (
 	}
 	session, err := client.ExportSession()
 	if err != nil || session == "" {
-		return "", false
+		return nil, false
 	}
-	enc, err := m.keyring.Encrypt(session)
-	if err != nil || enc == "" {
-		return "", false
+	enc, err := m.keyring.EncryptBytes([]byte(session))
+	if err != nil || len(enc) == 0 {
+		return nil, false
 	}
 	return enc, true
 }
@@ -470,7 +469,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 	if adapterName == "" {
 		adapterName = "auto"
 	}
-	pwdEnc, err := m.keyring.Encrypt(input.Password)
+	pwdEnc, err := m.keyring.EncryptBytes([]byte(input.Password))
 	if err != nil {
 		return nil, "", err
 	}
@@ -608,10 +607,10 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 	oldQuotaPerUnit := site.QuotaPerUnit
 	wasNeverSynced := site.LastSyncAt == ""
 	wasError := site.Status == "error"
-	hadNoSession := site.SessionEnc == ""
+	hadNoSession := len(site.SessionEnc) == 0
 
 	// Never persist the legacy plaintext token column.
-	site.AccessToken = ""
+	site.AccessToken = nil
 	baseChanged := false
 	if strings.TrimSpace(input.BaseURL) != "" {
 		base, err := netx.NormalizeBase(input.BaseURL)
@@ -622,8 +621,8 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 			baseChanged = true
 			site.BaseURL = base
 			site.Domain = store.DomainOf(base)
-			site.SessionEnc = ""
-			site.AccessToken = ""
+			site.SessionEnc = nil
+			site.AccessToken = nil
 			site.LastLogTS = 0
 		}
 	}
@@ -631,13 +630,13 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 	if strings.TrimSpace(input.Account) != "" && strings.TrimSpace(input.Account) != oldAccount {
 		accountChanged = true
 		site.Account = strings.TrimSpace(input.Account)
-		site.SessionEnc = ""
-		site.AccessToken = ""
+		site.SessionEnc = nil
+		site.AccessToken = nil
 		site.LastLogTS = 0
 	}
 	passwordChanged := input.Password != ""
 	if passwordChanged {
-		enc, err := m.keyring.Encrypt(input.Password)
+		enc, err := m.keyring.EncryptBytes([]byte(input.Password))
 		if err != nil {
 			return nil, err
 		}
@@ -954,13 +953,13 @@ func (m *Manager) buildAdapter(ctx context.Context, site *model.Site, session st
 }
 
 func (m *Manager) decryptPassword(site *model.Site) string {
-	pwd, _ := m.keyring.Decrypt(site.PasswordEnc)
-	return pwd
+	pwd, _ := m.keyring.DecryptBytes(site.PasswordEnc)
+	return string(pwd)
 }
 
 func (m *Manager) decryptSession(site *model.Site) string {
-	session, _ := m.keyring.Decrypt(site.SessionEnc)
-	return session
+	session, _ := m.keyring.DecryptBytes(site.SessionEnc)
+	return string(session)
 }
 
 // MigratePlaintextTokens folds legacy access_token values into the encrypted
@@ -973,26 +972,11 @@ func (m *Manager) MigratePlaintextTokens(ctx context.Context) {
 	}
 	migrated := 0
 	for _, site := range sites {
-		token := strings.TrimSpace(site.AccessToken)
+		token := strings.TrimSpace(string(site.AccessToken))
 		if token == "" {
 			continue
 		}
-		var state netx.SessionState
-		if raw := m.decryptSession(&site); raw != "" {
-			_ = json.Unmarshal([]byte(raw), &state)
-		}
-		if state.AccessToken == "" {
-			if !strings.HasPrefix(strings.ToLower(token), "bearer ") {
-				token = "Bearer " + token
-			}
-			state.AccessToken = token
-		}
-		blob, err := json.Marshal(state)
-		if err != nil {
-			log.Printf("迁移站点 %d 的 Access Token 失败: %v", site.ID, err)
-			continue
-		}
-		enc, err := m.keyring.Encrypt(string(blob))
+		enc, err := m.keyring.MigrateAccessToken(site.SessionEnc, []byte(token))
 		if err != nil {
 			log.Printf("加密站点 %d 的 Access Token 失败: %v", site.ID, err)
 			continue
@@ -1017,7 +1001,7 @@ func (m *Manager) persistSession(ctx context.Context, site *model.Site, adapter 
 	if err != nil || session == "" {
 		return
 	}
-	enc, err := m.keyring.Encrypt(session)
+	enc, err := m.keyring.EncryptBytes([]byte(session))
 	if err != nil {
 		return
 	}
@@ -1508,9 +1492,9 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 	status := "active"
 	lastError := strings.Join(warnings, "；")
 	session, sessionErr := adapter.ExportSession()
-	var sessionEnc string
+	var sessionEnc []byte
 	if sessionErr == nil && session != "" {
-		sessionEnc, sessionErr = m.keyring.Encrypt(session)
+		sessionEnc, sessionErr = m.keyring.EncryptBytes([]byte(session))
 	}
 	if err := m.store.WithTx(ctx, func(tx store.Store) error {
 		if err := tx.InsertSnapshot(ctx, snap); err != nil {
@@ -1524,14 +1508,14 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 		if err := tx.UpdateSiteSyncState(ctx, site.ID, status, lastError, checkinEnabled, checkedIn, lastCheckinDay); err != nil {
 			return fmt.Errorf("更新站点 %d 的同步状态: %w", site.ID, err)
 		}
-		if sessionErr == nil && sessionEnc != "" {
+		if sessionErr == nil && len(sessionEnc) > 0 {
 			return tx.SaveSession(ctx, site.ID, sessionEnc, site.TokenType)
 		}
 		return nil
 	}); err != nil {
 		return result, err
 	}
-	if sessionErr == nil && sessionEnc != "" {
+	if sessionErr == nil && len(sessionEnc) > 0 {
 		site.SessionEnc = sessionEnc
 	}
 	result.OK = true
@@ -1628,7 +1612,7 @@ func (m *Manager) collectPublicInfoLocked(ctx context.Context, site *model.Site,
 		return result, nil
 	}
 	status := "anonymous"
-	if site.SessionEnc != "" {
+	if len(site.SessionEnc) > 0 {
 		status = "expired"
 	}
 	_ = m.store.UpdateSiteSyncState(ctx, site.ID, status, result.Message, site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)

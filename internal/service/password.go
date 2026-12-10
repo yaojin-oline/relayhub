@@ -149,10 +149,10 @@ func (m *Manager) changeOnePassword(ctx context.Context, site *model.Site, oldPa
 // dropStoredSession wipes the locally cached credentials so nothing can keep
 // using a session that was issued before the password change.
 func (m *Manager) dropStoredSession(ctx context.Context, site *model.Site) {
-	site.SessionEnc = ""
-	site.AccessToken = ""
+	site.SessionEnc = nil
+	site.AccessToken = nil
 	site.TokenType = ""
-	_ = m.store.SaveSession(ctx, site.ID, "", "")
+	_ = m.store.SaveSession(ctx, site.ID, nil, "")
 }
 
 // reauthenticateAfterPasswordChange forces a clean re-login after a password
@@ -180,7 +180,7 @@ func (m *Manager) reauthenticateAfterPasswordChange(ctx context.Context, site *m
 }
 
 func (m *Manager) saveNewPassword(ctx context.Context, site *model.Site, newPassword string) error {
-	enc, err := m.keyring.Encrypt(newPassword)
+	enc, err := m.keyring.EncryptBytes([]byte(newPassword))
 	if err != nil {
 		return err
 	}

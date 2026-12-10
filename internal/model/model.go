@@ -11,11 +11,11 @@ type Site struct {
 	Domain         string  `json:"domain"`
 	Adapter        string  `json:"adapter"`
 	Account        string  `json:"account"`
-	PasswordEnc    string  `json:"-"`
+	PasswordEnc    []byte  `json:"-"`
 	CurrencyRate   float64 `json:"currency_rate"`
 	QuotaPerUnit   float64 `json:"quota_per_unit"`
-	SessionEnc     string  `json:"-"`
-	AccessToken    string  `json:"-"`
+	SessionEnc     []byte  `json:"-"`
+	AccessToken    []byte  `json:"-"`
 	TokenType      string  `json:"token_type"`
 	UseProxy       bool    `json:"use_proxy"`
 	Status         string  `json:"status"`

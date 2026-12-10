@@ -76,7 +76,7 @@ func (m *memoryStore) Logs(ctx context.Context, f model.LogFilter) ([]model.LogE
 }
 
 func TestServiceSiteViewsWithMemoryStore(t *testing.T) {
-	st := &memoryStore{sites: map[int64]model.Site{7: {ID: 7, Name: "memory", PasswordEnc: "opaque", SessionEnc: "opaque"}}, snapshots: map[int64]model.Snapshot{7: {SiteID: 7, BalanceCNY: 12}}}
+	st := &memoryStore{sites: map[int64]model.Site{7: {ID: 7, Name: "memory", PasswordEnc: []byte("opaque"), SessionEnc: []byte("opaque")}}, snapshots: map[int64]model.Snapshot{7: {SiteID: 7, BalanceCNY: 12}}}
 	m := New(st)
 	ctx := context.WithValue(context.Background(), struct{}{}, "request")
 	views, err := m.ListSiteViews(ctx)
@@ -201,10 +201,10 @@ func (m *memoryStore) UpdateSitePublicMeta(ctx context.Context, id int64, name, 
 func (m *memoryStore) UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error {
 	panic("unexpected mock call: UpdateSiteAdapter")
 }
-func (m *memoryStore) UpdateSitePassword(ctx context.Context, id int64, passwordEnc string) error {
+func (m *memoryStore) UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error {
 	panic("unexpected mock call: UpdateSitePassword")
 }
-func (m *memoryStore) SaveSession(ctx context.Context, id int64, sessionEnc, tokenType string) error {
+func (m *memoryStore) SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error {
 	panic("unexpected mock call: SaveSession")
 }
 func (m *memoryStore) UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
