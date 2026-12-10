@@ -67,7 +67,7 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 				defer gzw.finish()
 				w = gzw
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.URL.Path != "/api/tools/cfsolve/download" {
 				if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
 					writeError(w, http.StatusUnsupportedMediaType, "Content-Type 必须为 application/json")
 					return
@@ -81,6 +81,8 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
+	mux.HandleFunc("GET /api/tools/cfsolve", StatusHandler)
+	mux.HandleFunc("POST /api/tools/cfsolve/download", DownloadHandler)
 
 	mux.HandleFunc("GET /api/sites", s.handleListSites)
 	mux.HandleFunc("POST /api/sites", s.handleAddSite)

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 // cfsolve 是随仓库分发的 Turnstile / Cloudflare challenge 求解器，
@@ -30,41 +29,32 @@ var ErrCfsolveNotFound = errors.New("未找到 cfsolve 可执行文件（tools/c
 
 var cfsolveGate = make(chan struct{}, 2)
 
-var (
-	cfsolveRootOnce   sync.Once
-	cfsolveRootCached string
-)
-
+// Do not cache a miss: installation can happen while the service is running.
 func findCfsolveRoot() string {
-	cfsolveRootOnce.Do(func() {
-		if v := strings.TrimSpace(os.Getenv("CF_SOLVE_ROOT")); v != "" {
-			cfsolveRootCached = v
-			return
+	if v := strings.TrimSpace(os.Getenv("CF_SOLVE_ROOT")); v != "" {
+		return v
+	}
+	for _, root := range cfsolveRootCandidates() {
+		if fi, err := os.Stat(filepath.Join(root, cfsolveBinaryName())); err == nil && fi.Mode().IsRegular() {
+			return root
 		}
-		var cands []string
-		if wd, err := os.Getwd(); err == nil {
-			cands = append(cands, filepath.Join(wd, "tools", "cfsolve"))
-		}
-		if exe, err := os.Executable(); err == nil {
-			cands = append(cands, filepath.Join(filepath.Dir(exe), "tools", "cfsolve"))
-		}
-		cands = append(cands, "/opt/cfsolve")
-		for _, c := range cands {
-			if _, err := os.Stat(filepath.Join(c, "challenge")); err == nil {
-				cfsolveRootCached = c
-				return
-			}
-		}
-	})
-	return cfsolveRootCached
+	}
+	return ""
 }
 
 // CfsolveAvailable reports whether a usable cfsolve binary is present.
-func CfsolveAvailable() bool { return findCfsolveRoot() != "" }
+func CfsolveAvailable() bool {
+	root := findCfsolveRoot()
+	if root == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(root, cfsolveBinaryName()))
+	return err == nil && fi.Mode().IsRegular()
+}
 
 func (s *Solver) cfsolveRoot() string {
 	if p := strings.TrimSpace(s.BaseURL); p != "" && !strings.HasPrefix(p, "http") {
-		if _, err := os.Stat(filepath.Join(p, "challenge")); err == nil {
+		if _, err := os.Stat(filepath.Join(p, cfsolveBinaryName())); err == nil {
 			return p
 		}
 		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
@@ -79,7 +69,7 @@ func (s *Solver) solveCfsolve(ctx context.Context, pageURL, siteKey string) (str
 	if root == "" {
 		return "", ErrCfsolveNotFound
 	}
-	bin := filepath.Join(root, "challenge")
+	bin := filepath.Join(root, cfsolveBinaryName())
 	profile := filepath.Join(root, "profiles", "safari-26-ios.json")
 	if v := strings.TrimSpace(os.Getenv("CF_SOLVE_PROFILE")); v != "" {
 		profile = v
