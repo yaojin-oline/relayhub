@@ -133,7 +133,7 @@ func (m *Manager) PlazaPerfSummary(ctx context.Context, hours int, recentModels 
 	if err != nil {
 		return nil, err
 	}
-	modelRows, _ := m.store.ListModels(ctx)
+	modelRows, _ := m.store.ListModels(ctx, m.userID)
 	re := m.tagRegex()
 
 	// Canonicalize requested model names and map site -> baseKey -> []rawModelName.
@@ -182,7 +182,7 @@ func (m *Manager) PlazaPerfSummary(ctx context.Context, hours int, recentModels 
 
 	// Collect local usage_records stats (30d + 24h) for latency/TPS fallback and weighting.
 	since30d := time.Now().AddDate(0, 0, -30).Unix()
-	perfRows, _ := m.store.ModelPerfStats(ctx, since30d)
+	perfRows, _ := m.store.ModelPerfStats(ctx, m.userID, since30d)
 	type siteModelKey struct {
 		siteID   int64
 		modelKey string
@@ -763,7 +763,7 @@ func (m *Manager) PlazaPerfDetail(ctx context.Context, modelName string, hours i
 	if err != nil {
 		return nil, err
 	}
-	modelRows, _ := m.store.ListModels(ctx)
+	modelRows, _ := m.store.ListModels(ctx, m.userID)
 
 	activeSites := map[int64]model.Site{}
 	for _, s := range sites {
@@ -927,7 +927,7 @@ func (m *Manager) PlazaPerfDetail(ctx context.Context, modelName string, hours i
 
 	// Fallback / supplement from local usage_records for sites without upstream detail.
 	sinceTS := time.Now().Add(-time.Duration(hours) * time.Hour).Unix()
-	hourlyRows, _ := m.store.ModelUsageHourlyStats(ctx, sinceTS)
+	hourlyRows, _ := m.store.ModelUsageHourlyStats(ctx, m.userID, sinceTS)
 	type siteHourAgg struct {
 		latSum, latN   int64
 		ttftSum, ttftN int64

@@ -239,7 +239,7 @@ func TestFirstFullBackfillSlicedThenIncrementalWithSameSecondAndOutOfOrder(t *te
 	if err != nil || total != 18 {
 		t.Fatalf("expected all 18 sliced logs on initial backfill, got total=%d err=%v", total, err)
 	}
-	cur, err := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur, err := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if err != nil || !cur.BackfillDone || cur.WatermarkTS == 0 || len(cur.PendingSlices) != 0 {
 		t.Fatalf("unexpected cursor after full backfill: %+v err=%v", cur, err)
 	}
@@ -326,7 +326,7 @@ func TestCheckpointResumeAcrossPageBudgetAnd429Cooldown(t *testing.T) {
 	if count1 != 20 {
 		t.Fatalf("expected 20 partial entries persisted before 429, got %d", count1)
 	}
-	cur1, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur1, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if cur1.WatermarkTS != 0 || cur1.CooldownUntil <= time.Now().Unix() || len(cur1.PendingSlices) == 0 {
 		t.Fatalf("expected paused cursor with cooldown and watermark=0, got %+v", cur1)
 	}
@@ -349,7 +349,7 @@ func TestCheckpointResumeAcrossPageBudgetAnd429Cooldown(t *testing.T) {
 	if countFinal != 110 {
 		t.Fatalf("expected all 110 logs recovered after checkpoint resume, got %d", countFinal)
 	}
-	cur2, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur2, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if !cur2.BackfillDone || cur2.WatermarkTS == 0 || len(cur2.PendingSlices) != 0 || cur2.CooldownUntil != 0 {
 		t.Fatalf("expected completed cursor state, got %+v", cur2)
 	}
@@ -370,7 +370,7 @@ func TestReLoginDoesNotReBackfillAndOverview429DoesNotTriggerLogin(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if !cur.BackfillDone || cur.WatermarkTS == 0 {
 		t.Fatalf("expected initial backfill done, got %+v", cur)
 	}
@@ -463,7 +463,7 @@ func TestIncrementalSyncTightPageBudgetAndAdaptiveOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if !cur.BackfillDone || cur.WatermarkTS == 0 {
 		t.Fatalf("expected completed initial backfill, got %+v", cur)
 	}
@@ -474,7 +474,7 @@ func TestIncrementalSyncTightPageBudgetAndAdaptiveOverlap(t *testing.T) {
 	// incremental page budget must remain tightly capped at MaxPagesPerSync=2.
 	cur.WatermarkTS -= 120
 	cur.HeadTS = cur.WatermarkTS
-	if err := mgr.store.SaveLogCursor(context.Background(), cur); err != nil {
+	if err := mgr.store.SaveLogCursor(context.Background(), 1, cur); err != nil {
 		t.Fatal(err)
 	}
 	relay.mu.Lock()
@@ -504,7 +504,7 @@ func TestIncrementalSyncTightPageBudgetAndAdaptiveOverlap(t *testing.T) {
 	// Subsequent scheduled rounds drain the remaining checkpoint pages under tight budget=2
 	// without ever widening PageBudget to 40.
 	for step := 0; step < 3; step++ {
-		curNow, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+		curNow, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 		if len(curNow.PendingSlices) == 0 {
 			break
 		}
@@ -562,7 +562,7 @@ func TestPendingBackfillNeverRebuilds30DaySlicesOrReRequestsNarrowedWindow(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur1, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	cur1, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if cur1.WatermarkTS != 0 || len(cur1.PendingSlices) == 0 || !cur1.PendingSlices[0].Partial {
 		t.Fatalf("expected paused partial slice with WatermarkTS=0, got %+v", cur1)
 	}
@@ -576,7 +576,7 @@ func TestPendingBackfillNeverRebuilds30DaySlicesOrReRequestsNarrowedWindow(t *te
 	if narrowedEndTS >= cur1.HeadTS || narrowedEndTS < cur1.HeadTS-600 {
 		t.Fatalf("test setup expected narrowedEndTS (%d) inside [HeadTS-600, HeadTS) where HeadTS=%d", narrowedEndTS, cur1.HeadTS)
 	}
-	if err := mgr.store.SaveLogCursor(context.Background(), cur1); err != nil {
+	if err := mgr.store.SaveLogCursor(context.Background(), 1, cur1); err != nil {
 		t.Fatal(err)
 	}
 	// Clear per-host 429 gate as well so the scheduled round can run immediately.
@@ -626,7 +626,7 @@ func TestPendingBackfillNeverRebuilds30DaySlicesOrReRequestsNarrowedWindow(t *te
 
 	// Drain remaining slices with scheduled syncs (2 pages each) until WatermarkTS is set.
 	for step := 0; step < 10; step++ {
-		cur, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+		cur, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 		if len(cur.PendingSlices) == 0 {
 			break
 		}
@@ -635,7 +635,7 @@ func TestPendingBackfillNeverRebuilds30DaySlicesOrReRequestsNarrowedWindow(t *te
 			t.Fatalf("drain step %d failed: %v", step, err)
 		}
 	}
-	curDone, _ := mgr.store.GetLogCursor(context.Background(), view.ID)
+	curDone, _ := mgr.store.GetLogCursor(context.Background(), 1, view.ID)
 	if !curDone.BackfillDone || curDone.WatermarkTS == 0 || len(curDone.PendingSlices) != 0 {
 		t.Fatalf("expected backfill completed after draining slices, got %+v", curDone)
 	}

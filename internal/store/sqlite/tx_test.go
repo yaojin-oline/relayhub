@@ -19,7 +19,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 		if err := tx.UpdateSiteAfterLogin(ctx, 1, site.ID, "newapi", "new name", "", 1); err != nil {
 			return err
 		}
-		if err := tx.InsertSnapshot(ctx, &model.Snapshot{SiteID: site.ID, TS: NowISO()}); err != nil {
+		if err := tx.InsertSnapshot(ctx, 1, &model.Snapshot{SiteID: site.ID, TS: NowISO()}); err != nil {
 			return err
 		}
 		return failure
@@ -31,7 +31,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := st.LatestSnapshot(ctx, site.ID)
+	snap, err := st.LatestSnapshot(ctx, 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,13 +40,13 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	}
 	records := []model.UsageRecord{{ExtID: "atomic", Day: "2026-12-09", Cost: 2}}
 	err = st.WithTx(ctx, func(tx store.Store) error {
-		if _, err := tx.InsertUsage(ctx, site.ID, records); err != nil {
+		if _, err := tx.InsertUsage(ctx, 1, site.ID, records); err != nil {
 			return err
 		}
-		if err := tx.SaveLogCursor(ctx, &model.LogCursor{SiteID: site.ID, WatermarkTS: 123}); err != nil {
+		if err := tx.SaveLogCursor(ctx, 1, &model.LogCursor{SiteID: site.ID, WatermarkTS: 123}); err != nil {
 			return err
 		}
-		if _, err := tx.StartSyncRun(ctx, "sync", &site.ID); err != nil {
+		if _, err := tx.StartSyncRun(ctx, 1, "sync", &site.ID); err != nil {
 			return err
 		}
 		return failure
@@ -58,11 +58,11 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	total, err := st.SumCost(ctx, "2026-12-09", "2026-12-09")
+	total, err := st.SumCost(ctx, 1, "2026-12-09", "2026-12-09")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cursor, err := st.GetLogCursor(ctx, site.ID)
+	cursor, err := st.GetLogCursor(ctx, 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 		t.Fatal("partial batch persisted")
 	}
 	if err := st.WithTx(ctx, func(tx store.Store) error {
-		if _, err := tx.InsertUsage(ctx, site.ID, records); err != nil {
+		if _, err := tx.InsertUsage(ctx, 1, site.ID, records); err != nil {
 			return err
 		}
 		return tx.WithTx(ctx, func(inner store.Store) error { return inner.SetKV(ctx, "nested", "committed") })

@@ -604,7 +604,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogModels(w http.ResponseWriter, r *http.Request) {
-	models, err := s.manager(r).Store().DistinctLogModels(r.Context())
+	models, err := s.manager(r).Store().DistinctLogModels(r.Context(), requestUserID(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -878,7 +878,7 @@ func (s *Server) handleSaveRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncRuns(w http.ResponseWriter, r *http.Request) {
-	runs, err := s.manager(r).Store().ListSyncRuns(r.Context(), intQuery(r, "limit", 50))
+	runs, err := s.manager(r).Store().ListSyncRuns(r.Context(), requestUserID(r.Context()), intQuery(r, "limit", 50))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -895,8 +895,8 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	daily, _ := s.manager(r).Store().AllDailyTotals(r.Context())
-	models, _ := s.manager(r).Store().ListModels(r.Context())
+	daily, _ := s.manager(r).Store().AllDailyTotals(r.Context(), requestUserID(r.Context()))
+	models, _ := s.manager(r).Store().ListModels(r.Context(), requestUserID(r.Context()))
 	rulesRaw, _ := os.ReadFile(filepath.Join(s.dataDir, "domain_rules.json"))
 	writeOK(w, map[string]any{
 		"exported_at": store.NowISO(),

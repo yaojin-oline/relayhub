@@ -405,7 +405,7 @@ func (m *Manager) ListSiteViews(ctx context.Context) ([]SiteView, error) {
 	if err != nil {
 		return nil, err
 	}
-	latest, err := m.store.LatestSnapshots(ctx)
+	latest, err := m.store.LatestSnapshots(ctx, m.userID)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +439,7 @@ func (m *Manager) GetSiteView(ctx context.Context, id int64) (*SiteView, error) 
 	if site == nil {
 		return nil, errors.New("站点不存在")
 	}
-	latest, err := m.store.LatestSnapshot(ctx, id)
+	latest, err := m.store.LatestSnapshot(ctx, m.userID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -713,7 +713,7 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 		return nil, err
 	}
 	if baseChanged || accountChanged {
-		_ = m.store.ResetLogCursor(ctx, site.ID)
+		_ = m.store.ResetLogCursor(ctx, m.userID, site.ID)
 	}
 	if baseChanged || accountChanged || passwordChanged || sessionImported || adapterChanged || proxySwitchChanged {
 		m.evictClient(site.ID)
@@ -733,7 +733,7 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 				_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), false, false, "")
 			}
 		} else {
-			hasModels, hasErr := m.store.HasSiteModels(ctx, site.ID)
+			hasModels, hasErr := m.store.HasSiteModels(ctx, m.userID, site.ID)
 			if rateChanged || quotaChanged || (hasErr == nil && !hasModels) {
 				_, _ = m.syncSiteLocked(syncCtx, site.ID, SyncOptions{Models: true})
 			}
@@ -1146,9 +1146,9 @@ func (m *Manager) loginAndPrimeWithOptions(ctx context.Context, id int64, opts l
 // loginAndPrimeLocked requires the caller to hold the site's lock.
 func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginPrimeOptions) (retErr error) {
 	ctx = context.WithValue(ctx, loginMetaKey{}, &loginMeta{})
-	runID, _ := m.store.StartSyncRun(ctx, "login", &id)
+	runID, _ := m.store.StartSyncRun(ctx, m.userID, "login", &id)
 	ctx = context.WithValue(ctx, syncRunKey{}, runID)
-	defer func() { finishRun(ctx, m.store, runID, retErr) }()
+	defer func() { finishRun(ctx, m.store, m.userID, runID, retErr) }()
 
 	start := time.Now()
 	reqCounter := &netx.RequestCounter{}
@@ -1272,9 +1272,9 @@ func (m *Manager) SyncSite(ctx context.Context, id int64, opts SyncOptions) (res
 // syncSiteLocked requires the caller to hold the site's lock.
 func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions) (result *SyncResult, retErr error) {
 	ctx = context.WithValue(ctx, loginMetaKey{}, &loginMeta{})
-	runID, _ := m.store.StartSyncRun(ctx, "sync", &id)
+	runID, _ := m.store.StartSyncRun(ctx, m.userID, "sync", &id)
 	ctx = context.WithValue(ctx, syncRunKey{}, runID)
-	defer func() { finishRun(ctx, m.store, runID, retErr) }()
+	defer func() { finishRun(ctx, m.store, m.userID, runID, retErr) }()
 	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
@@ -1283,7 +1283,7 @@ func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions
 		return nil, errors.New("站点不存在")
 	}
 	if !opts.Models {
-		if hasModels, err := m.store.HasSiteModels(ctx, site.ID); err == nil && !hasModels {
+		if hasModels, err := m.store.HasSiteModels(ctx, m.userID, site.ID); err == nil && !hasModels {
 			opts.Models = true
 		}
 	}
@@ -1438,7 +1438,7 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 			warnings = append(warnings, "模型同步失败: "+err.Error())
 		} else {
 			models := m.tagModels(prices)
-			if err := m.store.ReplaceModels(ctx, site.ID, models); err != nil {
+			if err := m.store.ReplaceModels(ctx, m.userID, site.ID, models); err != nil {
 				log.Printf("[sync] site=%d save models failed: %v", site.ID, err)
 				warnings = append(warnings, "模型入库失败: "+err.Error())
 			} else {
@@ -1478,7 +1478,7 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 		totals = &adapters.Totals{}
 		fallbackToday := 0.0
 		fallbackWeek := 0.0
-		if rows, err := m.store.DailyBySite(ctx, weekStart, today); err == nil {
+		if rows, err := m.store.DailyBySite(ctx, m.userID, weekStart, today); err == nil {
 			for _, row := range rows {
 				if row.SiteID != site.ID {
 					continue
@@ -1538,7 +1538,7 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 		sessionEnc, sessionErr = m.keyring.EncryptBytes([]byte(session))
 	}
 	if err := m.store.WithTx(ctx, func(tx store.Store) error {
-		if err := tx.InsertSnapshot(ctx, snap); err != nil {
+		if err := tx.InsertSnapshot(ctx, m.userID, snap); err != nil {
 			return fmt.Errorf("保存站点 %d 的同步快照: %w", site.ID, err)
 		}
 		if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); ok && meta.ready {
@@ -1599,9 +1599,9 @@ func (m *Manager) runPublicInfo(ctx context.Context, id int64, background bool) 
 	if background && site.Status == "disabled" {
 		return nil, nil
 	}
-	runID, _ := m.store.StartSyncRun(ctx, "public", &id)
+	runID, _ := m.store.StartSyncRun(ctx, m.userID, "public", &id)
 	var retErr error
-	defer func() { finishRun(ctx, m.store, runID, retErr) }()
+	defer func() { finishRun(ctx, m.store, m.userID, runID, retErr) }()
 	start := time.Now()
 	reqCounter := &netx.RequestCounter{}
 	ctx = netx.WithRequestCounter(ctx, reqCounter)
@@ -1689,7 +1689,7 @@ func (m *Manager) collectPublicInfo(ctx context.Context, site *model.Site, adapt
 		warnings = append(warnings, "模型广场同步失败: "+err.Error())
 	} else {
 		models := m.tagModels(prices)
-		if err := m.store.ReplaceModels(ctx, site.ID, models); err != nil {
+		if err := m.store.ReplaceModels(ctx, m.userID, site.ID, models); err != nil {
 			warnings = append(warnings, "模型入库失败: "+err.Error())
 		} else {
 			result.ModelsUpdated = len(models)
@@ -1796,7 +1796,7 @@ func logSiteSyncSummary(site *model.Site, res *SyncResult, err error) {
 
 func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter adapters.Adapter, opts SyncOptions, settings model.Settings, rate float64) (stats *logSyncStats, retErr error) {
 	stats = &logSyncStats{}
-	cursor, err := m.store.GetLogCursor(ctx, site.ID)
+	cursor, err := m.store.GetLogCursor(ctx, m.userID, site.ID)
 	if err != nil {
 		return stats, fmt.Errorf("读取站点 %d 的日志游标: %w", site.ID, err)
 	}
@@ -1811,11 +1811,11 @@ func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter ad
 		inserted := 0
 		err := m.store.WithTx(ctx, func(tx store.Store) error {
 			var err error
-			inserted, err = tx.InsertUsage(ctx, site.ID, pending)
+			inserted, err = tx.InsertUsage(ctx, m.userID, site.ID, pending)
 			if err != nil {
 				return err
 			}
-			if err = tx.SaveLogCursor(ctx, cursor); err != nil {
+			if err = tx.SaveLogCursor(ctx, m.userID, cursor); err != nil {
 				return err
 			}
 			if runID, ok := ctx.Value(syncRunKey{}).(int64); ok && runID > 0 {
@@ -1823,7 +1823,7 @@ func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter ad
 				if retErr != nil {
 					status, message = "error", retErr.Error()
 				}
-				return tx.FinishSyncRun(ctx, runID, status, message)
+				return tx.FinishSyncRun(ctx, m.userID, runID, status, message)
 			}
 			return nil
 		})
@@ -1839,7 +1839,7 @@ func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter ad
 			dirty = true
 			return nil
 		}
-		if err := m.store.SaveLogCursor(ctx, cursor); err != nil {
+		if err := m.store.SaveLogCursor(ctx, m.userID, cursor); err != nil {
 			return fmt.Errorf("保存站点 %d 的日志游标: %w", site.ID, err)
 		}
 		return nil
@@ -2272,8 +2272,8 @@ func (m *Manager) SyncModels(ctx context.Context, id int64) (n int, retErr error
 		return 0, errors.New("该站点正在同步中")
 	}
 	defer lock.Unlock()
-	runID, _ := m.store.StartSyncRun(ctx, "models", &id)
-	defer func() { finishRun(ctx, m.store, runID, retErr) }()
+	runID, _ := m.store.StartSyncRun(ctx, m.userID, "models", &id)
+	defer func() { finishRun(ctx, m.store, m.userID, runID, retErr) }()
 	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return 0, fmt.Errorf("读取站点 %d: %w", id, err)
@@ -2303,7 +2303,7 @@ func (m *Manager) SyncModels(ctx context.Context, id int64) (n int, retErr error
 		return 0, err
 	}
 	models := m.tagModels(prices)
-	if err := m.store.ReplaceModels(ctx, site.ID, models); err != nil {
+	if err := m.store.ReplaceModels(ctx, m.userID, site.ID, models); err != nil {
 		return 0, err
 	}
 	m.persistSession(ctx, site, adapter)
@@ -2347,8 +2347,8 @@ func (m *Manager) CheckinSite(ctx context.Context, id int64) (res *adapters.Chec
 		return nil, errors.New("该站点正在同步中")
 	}
 	defer lock.Unlock()
-	runID, _ := m.store.StartSyncRun(ctx, "checkin", &id)
-	defer func() { finishRun(ctx, m.store, runID, retErr) }()
+	runID, _ := m.store.StartSyncRun(ctx, m.userID, "checkin", &id)
+	defer func() { finishRun(ctx, m.store, m.userID, runID, retErr) }()
 	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
@@ -2384,7 +2384,7 @@ func (m *Manager) CheckinSite(ctx context.Context, id int64) (res *adapters.Chec
 	return res, nil
 }
 
-func finishRun(ctx context.Context, st store.Store, runID int64, err error) {
+func finishRun(ctx context.Context, st store.Store, userID int64, runID int64, err error) {
 	if runID <= 0 {
 		return
 	}
@@ -2394,7 +2394,7 @@ func finishRun(ctx context.Context, st store.Store, runID int64, err error) {
 		status = "error"
 		message = err.Error()
 	}
-	_ = st.FinishSyncRun(ctx, runID, status, message)
+	_ = st.FinishSyncRun(ctx, userID, runID, status, message)
 }
 
 func errString(err error) string {

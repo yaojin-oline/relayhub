@@ -167,7 +167,7 @@ func (m *Manager) Dashboard(ctx context.Context, days int, topN int) (*Dashboard
 	if err != nil {
 		return nil, err
 	}
-	latest, err := m.store.LatestSnapshots(ctx)
+	latest, err := m.store.LatestSnapshots(ctx, m.userID)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func (m *Manager) Dashboard(ctx context.Context, days int, topN int) (*Dashboard
 		SiteCount: len(sites),
 		UpdatedAt: store.NowISO(),
 	}
-	siteWeekRows, err := m.store.DailyBySite(ctx, weekStart, endDay)
+	siteWeekRows, err := m.store.DailyBySite(ctx, m.userID, weekStart, endDay)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (m *Manager) Dashboard(ctx context.Context, days int, topN int) (*Dashboard
 		day := now.AddDate(0, 0, -(days - 1 - i)).Format("2006-01-02")
 		d.Days = append(d.Days, day)
 	}
-	siteDaily, err := m.store.DailyBySite(ctx, startDay, endDay)
+	siteDaily, err := m.store.DailyBySite(ctx, m.userID, startDay, endDay)
 	if err != nil {
 		return nil, err
 	}
@@ -252,8 +252,8 @@ func (m *Manager) Dashboard(ctx context.Context, days int, topN int) (*Dashboard
 		return sumFloats(d.Series[i].Data) > sumFloats(d.Series[j].Data)
 	})
 
-	d.TopModels, _ = m.store.TopModels(ctx, weekStart, endDay, topN)
-	siteUsage, _ := m.store.TopSites(ctx, weekStart, endDay, len(sites))
+	d.TopModels, _ = m.store.TopModels(ctx, m.userID, weekStart, endDay, topN)
+	siteUsage, _ := m.store.TopSites(ctx, m.userID, weekStart, endDay, len(sites))
 	usageBySite := map[int64]model.SiteUsage{}
 	for _, usage := range siteUsage {
 		usageBySite[usage.SiteID] = usage
@@ -315,7 +315,7 @@ func round2(v float64) float64 {
 }
 
 func (m *Manager) computeProfile(ctx context.Context) (model.ProfileState, []ProfileDay, []model.DailyTotal, error) {
-	all, err := m.store.AllDailyTotals(ctx)
+	all, err := m.store.AllDailyTotals(ctx, m.userID)
 	if err != nil {
 		return model.ProfileState{}, nil, nil, err
 	}
@@ -669,14 +669,14 @@ func (m *Manager) Analysis(ctx context.Context) (*Analysis, error) {
 	if len(days) > 60 {
 		a.Daily = days[len(days)-60:]
 	}
-	a.TopModels, _ = m.store.TopModels(ctx, monthStart, endDay, 10)
-	siteUsage, _ := m.store.TopSites(ctx, monthStart, endDay, 5)
+	a.TopModels, _ = m.store.TopModels(ctx, m.userID, monthStart, endDay, 10)
+	siteUsage, _ := m.store.TopSites(ctx, m.userID, monthStart, endDay, 5)
 	sites, _ := m.store.ListSites(ctx, m.ownerID())
 	siteByID := map[int64]model.Site{}
 	for _, site := range sites {
 		siteByID[site.ID] = site
 	}
-	latest, _ := m.store.LatestSnapshots(ctx)
+	latest, _ := m.store.LatestSnapshots(ctx, m.userID)
 	for _, usage := range siteUsage {
 		site, ok := siteByID[usage.SiteID]
 		if !ok {
@@ -701,7 +701,7 @@ func (m *Manager) Analysis(ctx context.Context) (*Analysis, error) {
 }
 
 func (m *Manager) ModelPlaza(ctx context.Context, query, tag string, siteID int64, sortBy string, onlyPriced bool) (*ModelPlaza, error) {
-	rows, err := m.store.ListModels(ctx)
+	rows, err := m.store.ListModels(ctx, m.userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1154,7 +1154,7 @@ type PlazaPricing struct {
 // New API's /api/pricing endpoint, so the upstream model square frontend can be
 // reused without rewriting its components.
 func (m *Manager) PlazaPricing(ctx context.Context) (*PlazaPricing, error) {
-	rows, err := m.store.ListModels(ctx)
+	rows, err := m.store.ListModels(ctx, m.userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1173,7 +1173,7 @@ func (m *Manager) PlazaPricing(ctx context.Context) (*PlazaPricing, error) {
 	// 统计每个模型在每个站点的请求数（用于权重计算）
 	modelSiteRequestsMap := map[string]map[int64]int64{}
 
-	if perfRows, perfErr := m.store.ModelPerfStats(ctx, since30d); perfErr == nil {
+	if perfRows, perfErr := m.store.ModelPerfStats(ctx, m.userID, since30d); perfErr == nil {
 		for _, pr := range perfRows {
 			baseName, _ := applyTag(re, pr.Model)
 			if baseName == "" {
@@ -1836,5 +1836,5 @@ func round4(v float64) float64 {
 }
 
 func (m *Manager) Logs(ctx context.Context, filter model.LogFilter) ([]model.LogEntry, int, error) {
-	return m.store.Logs(ctx, filter)
+	return m.store.Logs(ctx, m.userID, filter)
 }

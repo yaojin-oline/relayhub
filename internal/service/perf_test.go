@@ -88,10 +88,10 @@ func TestPlazaPerfSummary_UpstreamAndUsageFallback(t *testing.T) {
 	if _, err := st.CreateSite(context.Background(), 1, s2); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceModels(context.Background(), s1.ID, []model.ModelPrice{{SiteID: s1.ID, ModelName: "[OpenAI]gpt-image-2.6", PerCallPrice: 0.0035, QuotaType: 1}}); err != nil {
+	if err := st.ReplaceModels(context.Background(), 1, s1.ID, []model.ModelPrice{{SiteID: s1.ID, ModelName: "[OpenAI]gpt-image-2.6", PerCallPrice: 0.0035, QuotaType: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceModels(context.Background(), s2.ID, []model.ModelPrice{{SiteID: s2.ID, ModelName: "claude-sonnet-4", InputPrice: 3, OutputPrice: 15, QuotaType: 0}}); err != nil {
+	if err := st.ReplaceModels(context.Background(), 1, s2.ID, []model.ModelPrice{{SiteID: s2.ID, ModelName: "claude-sonnet-4", InputPrice: 3, OutputPrice: 15, QuotaType: 0}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,7 +101,7 @@ func TestPlazaPerfSummary_UpstreamAndUsageFallback(t *testing.T) {
 		"completion_tokens": 450,
 		"other":             `{"frt":1000}`,
 	})
-	if _, err := st.InsertUsage(context.Background(), s2.ID, []model.UsageRecord{{
+	if _, err := st.InsertUsage(context.Background(), 1, s2.ID, []model.UsageRecord{{
 		SiteID: s2.ID, ExtID: "u-1", TS: now - 1800, Day: time.Unix(now-1800, 0).Format("2006-01-02"),
 		Model: "claude-sonnet-4", CompletionTokens: 450, RawJSON: string(raw2),
 	}}); err != nil {

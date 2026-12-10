@@ -158,7 +158,7 @@ func (s *Store) DeleteSite(ctx context.Context, userID int64, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_runs WHERE site_id IN (SELECT id FROM sites WHERE id=? AND owner_id=?)`, id, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_runs WHERE user_id=? AND site_id IN (SELECT id FROM sites WHERE id=? AND owner_id=?)`, userID, id, userID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE id=? AND owner_id=?`, id, userID); err != nil {
@@ -175,6 +175,13 @@ const siteSelect = `SELECT id,name,remark,avatar,base_url,domain,adapter,account
 
 type rowScanner interface {
 	Scan(dest ...any) error
+}
+
+// Check ownership using the writer's transaction so a foreign site ID cannot
+// create history or alter its existing cursor, models or usage summaries.
+func requireSiteOwner(ctx context.Context, db executor, userID, siteID int64) error {
+	var id int64
+	return db.QueryRowContext(ctx, `SELECT id FROM sites WHERE owner_id=? AND id=?`, userID, siteID).Scan(&id)
 }
 
 func scanSite(row rowScanner) (*model.Site, error) {

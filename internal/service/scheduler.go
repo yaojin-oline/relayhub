@@ -93,8 +93,8 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 
 func (m *Manager) pruneOldData(ctx context.Context) {
 	cutoff := time.Now().AddDate(0, 0, -90).Format(time.RFC3339)
-	_ = m.store.PruneSnapshots(ctx, cutoff)
-	_ = m.store.PruneSyncRuns(ctx, cutoff)
+	_ = m.store.PruneSnapshots(ctx, m.userID, cutoff)
+	_ = m.store.PruneSyncRuns(ctx, m.userID, cutoff)
 }
 
 func (m *Manager) runScheduledSync(ctx context.Context, state *schedulerState) {

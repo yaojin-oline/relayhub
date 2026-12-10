@@ -13,7 +13,7 @@ import (
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings') AND name <> 'idx_sites_owner' ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings') AND name <> 'idx_sites_owner' AND name NOT LIKE '%_user' ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +24,9 @@ func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 		if err := rows.Scan(&r[0], &r[1], &r[2], &r[3]); err != nil {
 			t.Fatal(err)
 		}
-		// Ignore the intentional owner column when comparing legacy schema.
+		// Ignore the intentional ownership columns when comparing legacy schema.
 		r[3] = strings.ReplaceAll(r[3], ", owner_id INTEGER NOT NULL DEFAULT 1", "")
+		r[3] = strings.ReplaceAll(r[3], ", user_id INTEGER NOT NULL DEFAULT 1", "")
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -78,7 +79,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 5 {
+	if cipher != "v1:unchanged" || count != 1 || version != 6 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 	if site, err := st.GetSite(ctx, 1, 17); err != nil || site == nil || site.Account != "legacy" {
@@ -132,5 +133,61 @@ func TestMigrationRollback(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatal("failed migration left partial schema")
+	}
+}
+
+func TestUsageHistoryMigrationFollowsSiteOwner(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "version5.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, name := range []string{"0001_baseline.sql", "0002_legacy_columns.sql", "0003_users.sql", "0004_auth_sessions.sql", "0005_user_settings_sites.sql"} {
+		script, err := migrate.Files.ReadFile("sqlite/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, string(script)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT);
+		INSERT INTO schema_migrations(version) VALUES(1),(2),(3),(4),(5);
+		INSERT INTO sites(id,owner_id,base_url,account,created_at,updated_at) VALUES(17,2,'https://example.com','member','then','then');
+		INSERT INTO snapshots(site_id,ts) VALUES(17,'then');
+		INSERT INTO usage_records(site_id,ext_id,ts,day,cost) VALUES(17,'legacy',123,'2026-12-09',5);
+		INSERT INTO daily_stats(site_id,day,cost,requests) VALUES(17,'2026-12-09',5,1);
+		INSERT INTO models(site_id,model_name,updated_at) VALUES(17,'member-model','then');
+		INSERT INTO log_cursors(site_id,watermark_ts) VALUES(17,123);
+		INSERT INTO sync_runs(site_id,kind,status,started_at) VALUES(17,'sync','success','then'),(NULL,'all','success','then')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(ctx, Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(ctx)
+	for _, table := range []string{"snapshots", "usage_records", "daily_stats", "models", "log_cursors", "sync_runs"} {
+		var userID int64
+		if err := st.db.QueryRowContext(ctx, `SELECT user_id FROM `+table+` WHERE site_id=17`).Scan(&userID); err != nil || userID != 2 {
+			t.Fatalf("%s migrated user=%d err=%v", table, userID, err)
+		}
+	}
+	if daily, err := st.DailyTotals(ctx, 1, "2026-12-01", "2026-12-31"); err != nil || len(daily) != 0 {
+		t.Fatalf("owner inherited member usage: %+v err=%v", daily, err)
+	}
+	if daily, err := st.DailyTotals(ctx, 2, "2026-12-01", "2026-12-31"); err != nil || len(daily) != 1 || daily[0].Cost != 5 {
+		t.Fatalf("member lost migrated usage: %+v err=%v", daily, err)
+	}
+	if runs, err := st.ListSyncRuns(ctx, 1, 10); err != nil || len(runs) != 1 || runs[0].SiteID != nil {
+		t.Fatalf("global legacy run=%+v err=%v", runs, err)
+	}
+	if cursor, err := st.GetLogCursor(ctx, 2, 17); err != nil || cursor.WatermarkTS != 123 {
+		t.Fatalf("migrated cursor=%+v err=%v", cursor, err)
 	}
 }

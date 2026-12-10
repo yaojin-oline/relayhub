@@ -70,7 +70,7 @@ func TestFailedOperationsRecordActualError(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected missing site error")
 			}
-			runs, queryErr := m.store.ListSyncRuns(context.Background(), 1)
+			runs, queryErr := m.store.ListSyncRuns(context.Background(), 1, 1)
 			if queryErr != nil {
 				t.Fatal(queryErr)
 			}
@@ -216,7 +216,7 @@ func TestCancelledSyncAllDoesNotStartWork(t *testing.T) {
 			t.Fatalf("bad cancellation result: %+v", r)
 		}
 	}
-	runs, err := m.store.ListSyncRuns(context.Background(), 50)
+	runs, err := m.store.ListSyncRuns(context.Background(), 1, 50)
 	if err != nil || len(runs) != 0 {
 		t.Fatalf("cancelled sync started work: %+v %v", runs, err)
 	}

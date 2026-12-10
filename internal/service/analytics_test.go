@@ -42,12 +42,12 @@ func TestProfileBaselineAndOutlier(t *testing.T) {
 			SiteID: site.ID, ExtID: fmt.Sprintf("log-%d", i), TS: day.Unix(),
 			Day: day.Format("2006-01-02"), Model: "test-model", Cost: cost,
 		}
-		if _, err := st.InsertUsage(context.Background(), site.ID, []model.UsageRecord{rec}); err != nil {
+		if _, err := st.InsertUsage(context.Background(), 1, site.ID, []model.UsageRecord{rec}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	settings := model.DefaultSettings()
-	m := &Manager{store: st, settings: settings}
+	m := &Manager{userID: 1, store: st, settings: settings}
 	profile, days, _, err := m.computeProfile(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -124,11 +124,11 @@ func TestProfileSkipsDaysWithoutLogData(t *testing.T) {
 			SiteID: site.ID, ExtID: fmt.Sprintf("log-%d", i), TS: day.Unix(),
 			Day: day.Format("2006-01-02"), Model: "test-model", Cost: cost,
 		}
-		if _, err := st.InsertUsage(context.Background(), site.ID, []model.UsageRecord{rec}); err != nil {
+		if _, err := st.InsertUsage(context.Background(), 1, site.ID, []model.UsageRecord{rec}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	m := &Manager{store: st, settings: model.DefaultSettings()}
+	m := &Manager{userID: 1, store: st, settings: model.DefaultSettings()}
 	profile, days, _, err := m.computeProfile(context.Background())
 	if err != nil {
 		t.Fatal(err)

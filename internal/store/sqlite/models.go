@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error {
+func (s *Store) ReplaceModels(ctx context.Context, userID int64, siteID int64, models []model.ModelPrice) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	tx, err := s.beginTx(ctx)
@@ -19,12 +19,15 @@ func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM models WHERE site_id=?`, siteID); err != nil {
+	if err := requireSiteOwner(ctx, tx, userID, siteID); err != nil {
 		return err
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO models(site_id,model_name,base_name,tag,quota_type,
+	if _, err := tx.ExecContext(ctx, `DELETE FROM models WHERE user_id=? AND site_id=?`, userID, siteID); err != nil {
+		return err
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO models(user_id,site_id,model_name,base_name,tag,quota_type,
 		input_price,output_price,per_call_price,ratio,completion_ratio,group_ratio,raw_json,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -34,7 +37,7 @@ func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.
 		if m.ModelName == "" {
 			continue
 		}
-		if _, err := stmt.ExecContext(ctx, siteID, m.ModelName, m.BaseName, m.Tag, m.QuotaType,
+		if _, err := stmt.ExecContext(ctx, userID, siteID, m.ModelName, m.BaseName, m.Tag, m.QuotaType,
 			m.InputPrice, m.OutputPrice, m.PerCallPrice, m.Ratio, m.CompletionRatio,
 			m.GroupRatio, m.RawJSON, now); err != nil {
 			return err
@@ -43,32 +46,32 @@ func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.
 	return tx.Commit()
 }
 
-func (s *Store) CountModels(ctx context.Context) (int, error) {
+func (s *Store) CountModels(ctx context.Context, userID int64) (int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var n int
-	err := s.executor().QueryRowContext(ctx, `SELECT COUNT(*) FROM models`).Scan(&n)
+	err := s.executor().QueryRowContext(ctx, `SELECT COUNT(*) FROM models WHERE user_id=?`, userID).Scan(&n)
 	return n, err
 }
 
-func (s *Store) HasSiteModels(ctx context.Context, siteID int64) (bool, error) {
+func (s *Store) HasSiteModels(ctx context.Context, userID int64, siteID int64) (bool, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var exists int
-	err := s.executor().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM models WHERE site_id=?)`, siteID).Scan(&exists)
+	err := s.executor().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM models WHERE user_id=? AND site_id=?)`, userID, siteID).Scan(&exists)
 	return exists != 0, err
 }
 
 type ModelRow = store.ModelRow
 
-func (s *Store) ListModels(ctx context.Context) ([]ModelRow, error) {
+func (s *Store) ListModels(ctx context.Context, userID int64) ([]ModelRow, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	rows, err := s.executor().QueryContext(ctx, `SELECT m.site_id,m.model_name,m.base_name,m.tag,m.quota_type,
 		m.input_price,m.output_price,m.per_call_price,m.ratio,m.completion_ratio,
 		m.group_ratio,m.raw_json,m.updated_at,s.name,s.avatar,s.domain,s.currency_rate
 		FROM models m JOIN sites s ON s.id=m.site_id
-		WHERE s.status <> 'disabled' ORDER BY m.model_name COLLATE NOCASE`)
+		WHERE m.user_id=? AND s.status <> 'disabled' ORDER BY m.model_name COLLATE NOCASE`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +156,7 @@ func parseUsageTiming(adapter, rawJSON string) usageTiming {
 	return out
 }
 
-func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfRow, error) {
+func (s *Store) ModelPerfStats(ctx context.Context, userID int64, sinceTS int64) ([]ModelPerfRow, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	since24h := time.Now().Add(-24 * time.Hour).Unix()
@@ -164,7 +167,7 @@ func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfR
 		CASE WHEN u.ts >= ? THEN u.raw_json ELSE '' END
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
-		WHERE s.status <> 'disabled' AND u.model <> ''`, sinceTS)
+		WHERE u.user_id=? AND s.status <> 'disabled' AND u.model <> ''`, sinceTS, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,13 +235,13 @@ func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfR
 	return out, nil
 }
 
-func (s *Store) ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]ModelHourlyPerfRow, error) {
+func (s *Store) ModelUsageHourlyStats(ctx context.Context, userID int64, sinceTS int64) ([]ModelHourlyPerfRow, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	rows, err := s.executor().QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens, u.raw_json
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
-		WHERE s.status <> 'disabled' AND u.model <> '' AND u.ts >= ?`, sinceTS)
+		WHERE u.user_id=? AND s.status <> 'disabled' AND u.model <> '' AND u.ts >= ?`, userID, sinceTS)
 	if err != nil {
 		return nil, err
 	}

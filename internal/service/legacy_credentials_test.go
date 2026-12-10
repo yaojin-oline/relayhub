@@ -65,7 +65,7 @@ func TestLegacyDatabasePasswordStillLogsIn(t *testing.T) {
 	if relay.loginCount.Load() == 0 || site.LastLoginAt == "" || string(site.PasswordEnc) != cipher {
 		t.Fatal("legacy password login did not complete or rewrote password")
 	}
-	snapshot, err := st.LatestSnapshot(ctx, 1)
+	snapshot, err := st.LatestSnapshot(ctx, 1, 1)
 	if err != nil || snapshot == nil {
 		t.Fatal("login snapshot missing", err)
 	}

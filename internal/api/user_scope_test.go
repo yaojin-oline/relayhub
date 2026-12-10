@@ -42,6 +42,18 @@ func TestUserScopedSitesAndSettingsAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		sites[userID] = site
+		if _, err := st.InsertUsage(ctx, userID, site.ID, []model.UsageRecord{{ExtID: "shared", TS: now.Unix(), Day: now.Format("2006-01-02"), Model: fmt.Sprintf("model-%d", userID), Cost: float64(userID)}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.InsertSnapshot(ctx, userID, &model.Snapshot{SiteID: site.ID, TS: now.Format(time.RFC3339), BalanceCNY: float64(userID)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.ReplaceModels(ctx, userID, site.ID, []model.ModelPrice{{ModelName: fmt.Sprintf("model-%d", userID)}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.StartSyncRun(ctx, userID, "sync", &site.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, userID := range []int64{1, otherID} {
 		resp := authRequest(t, srv.Handler(), http.MethodGet, "/api/sites", nil, cookies[userID], "")
@@ -50,6 +62,56 @@ func TestUserScopedSitesAndSettingsAPI(t *testing.T) {
 		}
 		if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || resp.Code != http.StatusOK || len(body.Data) != 1 || body.Data[0].ID != sites[userID].ID {
 			t.Fatalf("user %d sites status=%d body=%s err=%v", userID, resp.Code, resp.Body.String(), err)
+		}
+		for _, path := range []string{"/api/logs", "/api/logs/models", "/api/sync-runs", "/api/export", "/api/dashboard"} {
+			resp := authRequest(t, srv.Handler(), http.MethodGet, path, nil, cookies[userID], "")
+			if resp.Code != http.StatusOK {
+				t.Fatalf("user %d %s status=%d body=%s", userID, path, resp.Code, resp.Body.String())
+			}
+			switch path {
+			case "/api/logs":
+				var body struct {
+					Data struct {
+						Items []model.LogEntry
+						Total int
+					}
+				}
+				if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || body.Data.Total != 1 || len(body.Data.Items) != 1 || body.Data.Items[0].SiteID != sites[userID].ID {
+					t.Fatalf("user %d logs body=%s err=%v", userID, resp.Body.String(), err)
+				}
+			case "/api/logs/models":
+				var body struct{ Data []string }
+				if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || len(body.Data) != 1 || body.Data[0] != fmt.Sprintf("model-%d", userID) {
+					t.Fatalf("user %d log models body=%s err=%v", userID, resp.Body.String(), err)
+				}
+			case "/api/sync-runs":
+				var body struct{ Data []model.SyncRun }
+				if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || len(body.Data) != 1 || body.Data[0].SiteID == nil || *body.Data[0].SiteID != sites[userID].ID {
+					t.Fatalf("user %d sync runs body=%s err=%v", userID, resp.Body.String(), err)
+				}
+			case "/api/export":
+				var body struct {
+					Data struct {
+						Daily  []model.DailyTotal
+						Models []struct {
+							SiteID int64 `json:"site_id"`
+						}
+					}
+				}
+				if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || len(body.Data.Daily) != 1 || body.Data.Daily[0].Cost != float64(userID) || len(body.Data.Models) != 1 || body.Data.Models[0].SiteID != sites[userID].ID {
+					t.Fatalf("user %d export body=%s err=%v", userID, resp.Body.String(), err)
+				}
+			case "/api/dashboard":
+				var body struct {
+					Data struct {
+						TodayCost    float64 `json:"today_cost"`
+						TotalBalance float64 `json:"total_balance"`
+					}
+				}
+				if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || body.Data.TodayCost != float64(userID) || body.Data.TotalBalance != float64(userID) {
+					t.Fatalf("user %d dashboard body=%s err=%v", userID, resp.Body.String(), err)
+				}
+			}
 		}
 		otherUserID := otherID
 		if userID == otherID {

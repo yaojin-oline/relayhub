@@ -49,7 +49,7 @@ func TestSitesScopedByUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.StartSyncRun(ctx, "sync", &ownerSite.ID); err != nil {
+	if _, err := st.StartSyncRun(ctx, 1, "sync", &ownerSite.ID); err != nil {
 		t.Fatal(err)
 	}
 	id := ownerSite.ID
@@ -84,7 +84,7 @@ func TestSitesScopedByUser(t *testing.T) {
 			}
 		})
 	}
-	runs, err := st.ListSyncRuns(ctx, 10)
+	runs, err := st.ListSyncRuns(ctx, 1, 10)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("cross-user delete changed sync runs: %+v err=%v", runs, err)
 	}

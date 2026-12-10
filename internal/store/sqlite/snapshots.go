@@ -3,38 +3,44 @@ package sqlite
 import "context"
 
 import (
+	"database/sql"
 	"relayhub/internal/model"
 )
 
-func (s *Store) InsertSnapshot(ctx context.Context, snap *model.Snapshot) error {
+func (s *Store) InsertSnapshot(ctx context.Context, userID int64, snap *model.Snapshot) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	res, err := s.executor().ExecContext(ctx, `INSERT INTO snapshots(site_id,ts,balance,balance_cny,quota,used_quota,
+	res, err := s.executor().ExecContext(ctx, `INSERT INTO snapshots(user_id,site_id,ts,balance,balance_cny,quota,used_quota,
 		today_used,today_used_cny,week_used,week_used_cny,total_used,total_used_cny,
 		request_count,checkin_enabled,checked_in_today,raw_json)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		snap.SiteID, snap.TS, snap.Balance, snap.BalanceCNY, snap.Quota, snap.UsedQuota,
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM sites WHERE owner_id=? AND id=?`,
+		userID, snap.SiteID, snap.TS, snap.Balance, snap.BalanceCNY, snap.Quota, snap.UsedQuota,
 		snap.TodayUsed, snap.TodayUsedCNY, snap.WeekUsed, snap.WeekUsedCNY,
 		snap.TotalUsed, snap.TotalUsedCNY, snap.RequestCount,
-		boolInt(snap.CheckinEnabled), boolInt(snap.CheckedInToday), snap.RawJSON)
+		boolInt(snap.CheckinEnabled), boolInt(snap.CheckedInToday), snap.RawJSON, userID, snap.SiteID)
 	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return sql.ErrNoRows
 	}
 	snap.ID, _ = res.LastInsertId()
 	return nil
 }
 
-func (s *Store) LatestSnapshots(ctx context.Context) (map[int64]model.Snapshot, error) {
+func (s *Store) LatestSnapshots(ctx context.Context, userID int64) (map[int64]model.Snapshot, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	return s.latestSnapshots(ctx, false, 0)
+	return s.latestSnapshots(ctx, userID, false, 0)
 }
 
 // LatestSnapshot only reads the requested site's newest snapshot.
-func (s *Store) LatestSnapshot(ctx context.Context, siteID int64) (*model.Snapshot, error) {
+func (s *Store) LatestSnapshot(ctx context.Context, userID int64, siteID int64) (*model.Snapshot, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	snaps, err := s.latestSnapshots(ctx, true, siteID)
+	snaps, err := s.latestSnapshots(ctx, userID, true, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,15 +50,19 @@ func (s *Store) LatestSnapshot(ctx context.Context, siteID int64) (*model.Snapsh
 	return nil, nil
 }
 
-func (s *Store) latestSnapshots(ctx context.Context, single bool, siteID int64) (map[int64]model.Snapshot, error) {
+func (s *Store) latestSnapshots(ctx context.Context, userID int64, single bool, siteID int64) (map[int64]model.Snapshot, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	query := `SELECT s.* FROM snapshots s
-		JOIN sites t ON s.id=(SELECT id FROM snapshots WHERE site_id=t.id ORDER BY id DESC LIMIT 1)`
-	var args []any
+	const columns = `s.id,s.site_id,s.ts,s.balance,s.balance_cny,s.quota,s.used_quota,
+		s.today_used,s.today_used_cny,s.week_used,s.week_used_cny,s.total_used,s.total_used_cny,
+		s.request_count,s.checkin_enabled,s.checked_in_today,s.raw_json`
+	query := `SELECT ` + columns + ` FROM snapshots s
+		JOIN sites t ON s.id=(SELECT id FROM snapshots WHERE user_id=? AND site_id=t.id ORDER BY id DESC LIMIT 1)
+		WHERE s.user_id=?`
+	args := []any{userID, userID}
 	if single {
-		query = `SELECT * FROM snapshots WHERE site_id=? ORDER BY id DESC LIMIT 1`
-		args = append(args, siteID)
+		query = `SELECT ` + columns + ` FROM snapshots s WHERE s.user_id=? AND s.site_id=? ORDER BY s.id DESC LIMIT 1`
+		args = []any{userID, siteID}
 	}
 	rows, err := s.executor().QueryContext(ctx, query, args...)
 	if err != nil {
@@ -76,9 +86,9 @@ func (s *Store) latestSnapshots(ctx context.Context, single bool, siteID int64) 
 	return out, rows.Err()
 }
 
-func (s *Store) PruneSnapshots(ctx context.Context, beforeISO string) error {
+func (s *Store) PruneSnapshots(ctx context.Context, userID int64, beforeISO string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.executor().ExecContext(ctx, `DELETE FROM snapshots WHERE ts < ?`, beforeISO)
+	_, err := s.executor().ExecContext(ctx, `DELETE FROM snapshots WHERE user_id=? AND ts < ?`, userID, beforeISO)
 	return err
 }

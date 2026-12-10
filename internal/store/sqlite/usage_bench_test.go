@@ -28,14 +28,14 @@ func BenchmarkInsertUsageIncremental(b *testing.B) {
 		for i := range records {
 			records[i] = model.UsageRecord{ExtID: fmt.Sprint(i), TS: int64(i), Day: fmt.Sprintf("2026-11-%02d", i%30+1), Cost: 1, RawJSON: "{}"}
 		}
-		if _, err := st.InsertUsage(context.Background(), site.ID, records); err != nil {
+		if _, err := st.InsertUsage(context.Background(), 1, site.ID, records); err != nil {
 			b.Fatal(err)
 		}
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		records := []model.UsageRecord{{ExtID: fmt.Sprintf("new-%d", i), TS: 10000 + int64(i), Day: "2026-11-01", Cost: 1, RawJSON: "{}"}}
-		if _, err := st.InsertUsage(context.Background(), target, records); err != nil {
+		if _, err := st.InsertUsage(context.Background(), 1, target, records); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -58,14 +58,14 @@ func BenchmarkUsageDayAggregation(b *testing.B) {
 		for i := range records {
 			records[i] = model.UsageRecord{ExtID: fmt.Sprint(i), TS: int64(i), Day: fmt.Sprintf("2026-11-%02d", i%30+1), Cost: 1, RawJSON: "{}"}
 		}
-		if _, err := st.InsertUsage(context.Background(), site.ID, records); err != nil {
+		if _, err := st.InsertUsage(context.Background(), 1, site.ID, records); err != nil {
 			b.Fatal(err)
 		}
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var total float64
-		if err := st.db.QueryRowContext(context.Background(), `SELECT COALESCE(SUM(cost),0) FROM usage_records WHERE site_id=? AND day=?`, target, "2026-11-01").Scan(&total); err != nil {
+		if err := st.db.QueryRowContext(context.Background(), `SELECT COALESCE(SUM(cost),0) FROM usage_records WHERE user_id=? AND site_id=? AND day=?`, 1, target, "2026-11-01").Scan(&total); err != nil {
 			b.Fatal(err)
 		}
 		if total != 34 {

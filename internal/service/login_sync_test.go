@@ -271,7 +271,7 @@ func TestAddSiteWithBearerTokenImmediatelySyncsAllData(t *testing.T) {
 	if view.LastLoginAt == "" || view.LastSyncAt == "" || view.Name != "Mock Relay Site" {
 		t.Fatalf("expected branding & login/sync timestamps populated, got %+v", view)
 	}
-	if ok, err := m.store.HasSiteModels(context.Background(), view.ID); err != nil || !ok {
+	if ok, err := m.store.HasSiteModels(context.Background(), 1, view.ID); err != nil || !ok {
 		t.Fatalf("expected models synced for token login, ok=%v err=%v", ok, err)
 	}
 	if _, total, err := m.Logs(context.Background(), model.LogFilter{SiteID: view.ID, Page: 1, Size: 10}); err != nil || total != 2 {
@@ -311,7 +311,7 @@ func TestUpdateSiteImmediatelyReLoginsAndSyncs(t *testing.T) {
 	if updated.BalanceCNY <= 0 || updated.LastSyncAt == "" {
 		t.Fatalf("expected immediate balance and last_sync_at after save, got %+v", updated)
 	}
-	if ok, err := m.store.HasSiteModels(context.Background(), updated.ID); err != nil || !ok {
+	if ok, err := m.store.HasSiteModels(context.Background(), 1, updated.ID); err != nil || !ok {
 		t.Fatalf("expected models synced on UpdateSite, ok=%v err=%v", ok, err)
 	}
 	if _, total, err := m.Logs(context.Background(), model.LogFilter{SiteID: updated.ID, Page: 1, Size: 10}); err != nil || total != 2 {
@@ -383,7 +383,7 @@ func TestAddSitesSyncsEachSiteImmediatelyUponItsOwnLogin(t *testing.T) {
 		close(releaseSlow)
 		t.Fatalf("fast site balance missing while slow site still logging in: %+v", fastSynced)
 	}
-	if ok, _ := m.store.HasSiteModels(context.Background(), fastSynced.ID); !ok {
+	if ok, _ := m.store.HasSiteModels(context.Background(), 1, fastSynced.ID); !ok {
 		close(releaseSlow)
 		t.Fatal("fast site models missing while slow site still logging in")
 	}
@@ -401,7 +401,7 @@ func TestAddSitesSyncsEachSiteImmediatelyUponItsOwnLogin(t *testing.T) {
 		if r.Site == nil || r.Site.LastSyncAt == "" {
 			t.Fatalf("expected synced site view for result %+v", r)
 		}
-		if ok, _ := m.store.HasSiteModels(context.Background(), r.SiteID); !ok {
+		if ok, _ := m.store.HasSiteModels(context.Background(), 1, r.SiteID); !ok {
 			t.Fatalf("expected models synced for site %d", r.SiteID)
 		}
 	}
@@ -441,10 +441,10 @@ func TestSyncSiteHealsMissingModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Simulate an existing site that has 0 models in DB.
-	if err := m.store.ReplaceModels(context.Background(), view.ID, nil); err != nil {
+	if err := m.store.ReplaceModels(context.Background(), 1, view.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := m.store.HasSiteModels(context.Background(), view.ID); ok {
+	if ok, _ := m.store.HasSiteModels(context.Background(), 1, view.ID); ok {
 		t.Fatal("expected 0 models after clearing")
 	}
 	res, err := m.SyncSite(context.Background(), view.ID, SyncOptions{})
@@ -454,7 +454,7 @@ func TestSyncSiteHealsMissingModels(t *testing.T) {
 	if !res.OK || res.ModelsUpdated != 2 {
 		t.Fatalf("expected SyncSite to heal missing models, got %+v", res)
 	}
-	if ok, _ := m.store.HasSiteModels(context.Background(), view.ID); !ok {
+	if ok, _ := m.store.HasSiteModels(context.Background(), 1, view.ID); !ok {
 		t.Fatal("expected models populated after SyncSite")
 	}
 	_ = fmt.Sprintf("verified site %d", view.ID)

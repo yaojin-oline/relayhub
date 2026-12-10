@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
 );
 
 CREATE TABLE IF NOT EXISTS snapshots (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     ts TEXT NOT NULL,
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_ts ON snapshots(site_id, ts);
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_id ON snapshots(site_id, id);
 CREATE TABLE IF NOT EXISTS usage_records (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     ext_id TEXT NOT NULL,
@@ -99,7 +99,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_site_req ON usage_records(site_id, request_
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_records(day);
 CREATE INDEX IF NOT EXISTS idx_usage_model ON usage_records(model);
 CREATE TABLE IF NOT EXISTS log_cursors (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
     watermark_ts INTEGER NOT NULL DEFAULT 0,
     head_ts INTEGER NOT NULL DEFAULT 0,
@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS log_cursors (
     updated_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS daily_stats (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     day TEXT NOT NULL,
     cost REAL NOT NULL DEFAULT 0,
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS daily_stats (
 );
 CREATE INDEX IF NOT EXISTS idx_daily_day ON daily_stats(day);
 CREATE TABLE IF NOT EXISTS models (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     model_name TEXT NOT NULL,
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS models (
 );
 CREATE INDEX IF NOT EXISTS idx_models_base ON models(base_name);
 CREATE TABLE IF NOT EXISTS sync_runs (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    user_id INTEGER NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id INTEGER,
     kind TEXT NOT NULL,
@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS notify_qq_reply (
 -- User-prefixed indexes for subsequent scoped queries.
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_ts_user ON snapshots(user_id, site_id, ts);
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_id_user ON snapshots(user_id, site_id, id);
+CREATE INDEX IF NOT EXISTS idx_snapshots_ts_user ON snapshots(user_id, ts);
 CREATE INDEX IF NOT EXISTS idx_usage_site_ts_user ON usage_records(user_id, site_id, ts);
 CREATE INDEX IF NOT EXISTS idx_usage_site_day_user ON usage_records(user_id, site_id, day);
 CREATE INDEX IF NOT EXISTS idx_usage_ts_user ON usage_records(user_id, ts);
@@ -222,9 +223,12 @@ CREATE INDEX IF NOT EXISTS idx_usage_site_req_user ON usage_records(user_id, sit
 CREATE INDEX IF NOT EXISTS idx_usage_day_user ON usage_records(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_usage_model_user ON usage_records(user_id, model);
 CREATE INDEX IF NOT EXISTS idx_daily_day_user ON daily_stats(user_id, day);
+CREATE INDEX IF NOT EXISTS idx_daily_site_day_user ON daily_stats(user_id, site_id, day);
 CREATE INDEX IF NOT EXISTS idx_models_base_user ON models(user_id, base_name);
+CREATE INDEX IF NOT EXISTS idx_models_site_user ON models(user_id, site_id, model_name);
 CREATE INDEX IF NOT EXISTS idx_sync_runs_started_user ON sync_runs(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sync_runs_site_user ON sync_runs(user_id, site_id);
+CREATE INDEX IF NOT EXISTS idx_sync_runs_id_user ON sync_runs(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_notify_pending_user ON notify_delivery(user_id, status,next_attempt);
 CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(user_id, base_url, account);
 CREATE INDEX IF NOT EXISTS idx_log_cursors_user ON log_cursors(user_id, site_id);

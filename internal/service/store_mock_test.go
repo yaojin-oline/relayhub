@@ -69,7 +69,7 @@ func (m *memoryStore) ListSites(ctx context.Context, userID int64) ([]model.Site
 	}
 	return out, nil
 }
-func (m *memoryStore) LatestSnapshot(ctx context.Context, id int64) (*model.Snapshot, error) {
+func (m *memoryStore) LatestSnapshot(ctx context.Context, userID int64, id int64) (*model.Snapshot, error) {
 	m.seen = ctx
 	s, ok := m.snapshots[id]
 	if !ok {
@@ -77,7 +77,7 @@ func (m *memoryStore) LatestSnapshot(ctx context.Context, id int64) (*model.Snap
 	}
 	return &s, nil
 }
-func (m *memoryStore) LatestSnapshots(ctx context.Context) (map[int64]model.Snapshot, error) {
+func (m *memoryStore) LatestSnapshots(ctx context.Context, userID int64) (map[int64]model.Snapshot, error) {
 	m.seen = ctx
 	return m.snapshots, nil
 }
@@ -87,7 +87,7 @@ func (m *memoryStore) DeleteSite(ctx context.Context, userID int64, id int64) er
 	delete(m.snapshots, id)
 	return ctx.Err()
 }
-func (m *memoryStore) Logs(ctx context.Context, f model.LogFilter) ([]model.LogEntry, int, error) {
+func (m *memoryStore) Logs(ctx context.Context, userID int64, f model.LogFilter) ([]model.LogEntry, int, error) {
 	m.seen = ctx
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -176,10 +176,10 @@ func (m *memoryStore) RememberQQReply(ctx context.Context, address, group, msgID
 func (m *memoryStore) ReserveQQReply(ctx context.Context, d *store.NotifyDelivery, now time.Time) error {
 	panic("unexpected mock call: ReserveQQReply")
 }
-func (m *memoryStore) InsertSnapshot(ctx context.Context, snap *model.Snapshot) error {
+func (m *memoryStore) InsertSnapshot(ctx context.Context, userID int64, snap *model.Snapshot) error {
 	panic("unexpected mock call: InsertSnapshot")
 }
-func (m *memoryStore) PruneSnapshots(ctx context.Context, beforeISO string) error {
+func (m *memoryStore) PruneSnapshots(ctx context.Context, userID int64, beforeISO string) error {
 	panic("unexpected mock call: PruneSnapshots")
 }
 func (m *memoryStore) GetSettings(ctx context.Context, userID int64) (model.Settings, error) {
@@ -194,22 +194,22 @@ func (m *memoryStore) GetKV(ctx context.Context, key string) (string, bool) {
 func (m *memoryStore) SetKV(ctx context.Context, key, value string) error {
 	panic("unexpected mock call: SetKV")
 }
-func (m *memoryStore) ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error {
+func (m *memoryStore) ReplaceModels(ctx context.Context, userID int64, siteID int64, models []model.ModelPrice) error {
 	panic("unexpected mock call: ReplaceModels")
 }
-func (m *memoryStore) CountModels(ctx context.Context) (int, error) {
+func (m *memoryStore) CountModels(ctx context.Context, userID int64) (int, error) {
 	panic("unexpected mock call: CountModels")
 }
-func (m *memoryStore) HasSiteModels(ctx context.Context, siteID int64) (bool, error) {
+func (m *memoryStore) HasSiteModels(ctx context.Context, userID int64, siteID int64) (bool, error) {
 	panic("unexpected mock call: HasSiteModels")
 }
-func (m *memoryStore) ListModels(ctx context.Context) ([]store.ModelRow, error) {
+func (m *memoryStore) ListModels(ctx context.Context, userID int64) ([]store.ModelRow, error) {
 	panic("unexpected mock call: ListModels")
 }
-func (m *memoryStore) ModelPerfStats(ctx context.Context, sinceTS int64) ([]store.ModelPerfRow, error) {
+func (m *memoryStore) ModelPerfStats(ctx context.Context, userID int64, sinceTS int64) ([]store.ModelPerfRow, error) {
 	panic("unexpected mock call: ModelPerfStats")
 }
-func (m *memoryStore) ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]store.ModelHourlyPerfRow, error) {
+func (m *memoryStore) ModelUsageHourlyStats(ctx context.Context, userID int64, sinceTS int64) ([]store.ModelHourlyPerfRow, error) {
 	panic("unexpected mock call: ModelUsageHourlyStats")
 }
 func (m *memoryStore) WithTx(ctx context.Context, fn func(store.Store) error) error {
@@ -251,54 +251,54 @@ func (m *memoryStore) BackupSites(ctx context.Context, userID int64) ([]map[stri
 func (m *memoryStore) DebugCounts(ctx context.Context) (map[string]int, error) {
 	panic("unexpected mock call: DebugCounts")
 }
-func (m *memoryStore) PruneSyncRuns(ctx context.Context, beforeISO string) error {
+func (m *memoryStore) PruneSyncRuns(ctx context.Context, userID int64, beforeISO string) error {
 	panic("unexpected mock call: PruneSyncRuns")
 }
-func (m *memoryStore) StartSyncRun(ctx context.Context, kind string, siteID *int64) (int64, error) {
+func (m *memoryStore) StartSyncRun(ctx context.Context, userID int64, kind string, siteID *int64) (int64, error) {
 	panic("unexpected mock call: StartSyncRun")
 }
-func (m *memoryStore) FinishSyncRun(ctx context.Context, id int64, status, message string) error {
+func (m *memoryStore) FinishSyncRun(ctx context.Context, userID int64, id int64, status, message string) error {
 	panic("unexpected mock call: FinishSyncRun")
 }
-func (m *memoryStore) ListSyncRuns(ctx context.Context, limit int) ([]model.SyncRun, error) {
+func (m *memoryStore) ListSyncRuns(ctx context.Context, userID int64, limit int) ([]model.SyncRun, error) {
 	panic("unexpected mock call: ListSyncRuns")
 }
-func (m *memoryStore) UpdateLastLogTS(ctx context.Context, id int64, ts int64) error {
+func (m *memoryStore) UpdateLastLogTS(ctx context.Context, userID int64, id int64, ts int64) error {
 	panic("unexpected mock call: UpdateLastLogTS")
 }
-func (m *memoryStore) GetLogCursor(ctx context.Context, siteID int64) (*model.LogCursor, error) {
+func (m *memoryStore) GetLogCursor(ctx context.Context, userID int64, siteID int64) (*model.LogCursor, error) {
 	panic("unexpected mock call: GetLogCursor")
 }
-func (m *memoryStore) SaveLogCursor(ctx context.Context, c *model.LogCursor) error {
+func (m *memoryStore) SaveLogCursor(ctx context.Context, userID int64, c *model.LogCursor) error {
 	panic("unexpected mock call: SaveLogCursor")
 }
-func (m *memoryStore) ResetLogCursor(ctx context.Context, siteID int64) error {
+func (m *memoryStore) ResetLogCursor(ctx context.Context, userID int64, siteID int64) error {
 	panic("unexpected mock call: ResetLogCursor")
 }
-func (m *memoryStore) InsertUsage(ctx context.Context, siteID int64, records []model.UsageRecord) (int, error) {
+func (m *memoryStore) InsertUsage(ctx context.Context, userID int64, siteID int64, records []model.UsageRecord) (int, error) {
 	panic("unexpected mock call: InsertUsage")
 }
-func (m *memoryStore) DailyTotals(ctx context.Context, fromDay, toDay string) ([]model.DailyTotal, error) {
+func (m *memoryStore) DailyTotals(ctx context.Context, userID int64, fromDay, toDay string) ([]model.DailyTotal, error) {
 	panic("unexpected mock call: DailyTotals")
 }
-func (m *memoryStore) DailyBySite(ctx context.Context, fromDay, toDay string) ([]model.SiteDaily, error) {
+func (m *memoryStore) DailyBySite(ctx context.Context, userID int64, fromDay, toDay string) ([]model.SiteDaily, error) {
 	panic("unexpected mock call: DailyBySite")
 }
-func (m *memoryStore) AllDailyTotals(ctx context.Context) ([]model.DailyTotal, error) {
+func (m *memoryStore) AllDailyTotals(ctx context.Context, userID int64) ([]model.DailyTotal, error) {
 	panic("unexpected mock call: AllDailyTotals")
 }
-func (m *memoryStore) SumCost(ctx context.Context, fromDay, toDay string) (float64, error) {
+func (m *memoryStore) SumCost(ctx context.Context, userID int64, fromDay, toDay string) (float64, error) {
 	panic("unexpected mock call: SumCost")
 }
-func (m *memoryStore) TopModels(ctx context.Context, fromDay, toDay string, limit int) ([]model.ModelUsage, error) {
+func (m *memoryStore) TopModels(ctx context.Context, userID int64, fromDay, toDay string, limit int) ([]model.ModelUsage, error) {
 	panic("unexpected mock call: TopModels")
 }
-func (m *memoryStore) TopSites(ctx context.Context, fromDay, toDay string, limit int) ([]model.SiteUsage, error) {
+func (m *memoryStore) TopSites(ctx context.Context, userID int64, fromDay, toDay string, limit int) ([]model.SiteUsage, error) {
 	panic("unexpected mock call: TopSites")
 }
-func (m *memoryStore) FirstUsageDay(ctx context.Context) (string, error) {
+func (m *memoryStore) FirstUsageDay(ctx context.Context, userID int64) (string, error) {
 	panic("unexpected mock call: FirstUsageDay")
 }
-func (m *memoryStore) DistinctLogModels(ctx context.Context) ([]string, error) {
+func (m *memoryStore) DistinctLogModels(ctx context.Context, userID int64) ([]string, error) {
 	panic("unexpected mock call: DistinctLogModels")
 }

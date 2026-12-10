@@ -34,21 +34,21 @@ type Store interface {
 	FinishNotification(ctx context.Context, id int64, status, reason string, attempts int, next time.Time) error
 	RememberQQReply(ctx context.Context, address, group, msgID string, expires time.Time) error
 	ReserveQQReply(ctx context.Context, d *NotifyDelivery, now time.Time) error
-	InsertSnapshot(ctx context.Context, snap *model.Snapshot) error
-	LatestSnapshots(ctx context.Context) (map[int64]model.Snapshot, error)
-	LatestSnapshot(ctx context.Context, siteID int64) (*model.Snapshot, error)
-	PruneSnapshots(ctx context.Context, beforeISO string) error
+	InsertSnapshot(ctx context.Context, userID int64, snap *model.Snapshot) error
+	LatestSnapshots(ctx context.Context, userID int64) (map[int64]model.Snapshot, error)
+	LatestSnapshot(ctx context.Context, userID int64, siteID int64) (*model.Snapshot, error)
+	PruneSnapshots(ctx context.Context, userID int64, beforeISO string) error
 	Close(ctx context.Context) error
 	GetSettings(ctx context.Context, userID int64) (model.Settings, error)
 	SaveSettings(ctx context.Context, userID int64, settings model.Settings) error
 	GetKV(ctx context.Context, key string) (string, bool)
 	SetKV(ctx context.Context, key, value string) error
-	ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error
-	CountModels(ctx context.Context) (int, error)
-	HasSiteModels(ctx context.Context, siteID int64) (bool, error)
-	ListModels(ctx context.Context) ([]ModelRow, error)
-	ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfRow, error)
-	ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]ModelHourlyPerfRow, error)
+	ReplaceModels(ctx context.Context, userID int64, siteID int64, models []model.ModelPrice) error
+	CountModels(ctx context.Context, userID int64) (int, error)
+	HasSiteModels(ctx context.Context, userID int64, siteID int64) (bool, error)
+	ListModels(ctx context.Context, userID int64) ([]ModelRow, error)
+	ModelPerfStats(ctx context.Context, userID int64, sinceTS int64) ([]ModelPerfRow, error)
+	ModelUsageHourlyStats(ctx context.Context, userID int64, sinceTS int64) ([]ModelHourlyPerfRow, error)
 	WithTx(ctx context.Context, fn func(Store) error) error
 	CreateSite(ctx context.Context, userID int64, site *model.Site) (int64, error)
 	UpdateSite(ctx context.Context, userID int64, site *model.Site) error
@@ -65,24 +65,24 @@ type Store interface {
 	SiteCountByStatus(ctx context.Context, userID int64) (map[string]int, error)
 	BackupSites(ctx context.Context, userID int64) ([]map[string]any, error)
 	DebugCounts(ctx context.Context) (map[string]int, error)
-	PruneSyncRuns(ctx context.Context, beforeISO string) error
-	StartSyncRun(ctx context.Context, kind string, siteID *int64) (int64, error)
-	FinishSyncRun(ctx context.Context, id int64, status, message string) error
-	ListSyncRuns(ctx context.Context, limit int) ([]model.SyncRun, error)
-	UpdateLastLogTS(ctx context.Context, id int64, ts int64) error
-	GetLogCursor(ctx context.Context, siteID int64) (*model.LogCursor, error)
-	SaveLogCursor(ctx context.Context, c *model.LogCursor) error
-	ResetLogCursor(ctx context.Context, siteID int64) error
-	InsertUsage(ctx context.Context, siteID int64, records []model.UsageRecord) (int, error)
-	DailyTotals(ctx context.Context, fromDay, toDay string) ([]model.DailyTotal, error)
-	DailyBySite(ctx context.Context, fromDay, toDay string) ([]model.SiteDaily, error)
-	AllDailyTotals(ctx context.Context) ([]model.DailyTotal, error)
-	SumCost(ctx context.Context, fromDay, toDay string) (float64, error)
-	TopModels(ctx context.Context, fromDay, toDay string, limit int) ([]model.ModelUsage, error)
-	TopSites(ctx context.Context, fromDay, toDay string, limit int) ([]model.SiteUsage, error)
-	FirstUsageDay(ctx context.Context) (string, error)
-	Logs(ctx context.Context, filter model.LogFilter) ([]model.LogEntry, int, error)
-	DistinctLogModels(ctx context.Context) ([]string, error)
+	PruneSyncRuns(ctx context.Context, userID int64, beforeISO string) error
+	StartSyncRun(ctx context.Context, userID int64, kind string, siteID *int64) (int64, error)
+	FinishSyncRun(ctx context.Context, userID int64, id int64, status, message string) error
+	ListSyncRuns(ctx context.Context, userID int64, limit int) ([]model.SyncRun, error)
+	UpdateLastLogTS(ctx context.Context, userID int64, id int64, ts int64) error
+	GetLogCursor(ctx context.Context, userID int64, siteID int64) (*model.LogCursor, error)
+	SaveLogCursor(ctx context.Context, userID int64, c *model.LogCursor) error
+	ResetLogCursor(ctx context.Context, userID int64, siteID int64) error
+	InsertUsage(ctx context.Context, userID int64, siteID int64, records []model.UsageRecord) (int, error)
+	DailyTotals(ctx context.Context, userID int64, fromDay, toDay string) ([]model.DailyTotal, error)
+	DailyBySite(ctx context.Context, userID int64, fromDay, toDay string) ([]model.SiteDaily, error)
+	AllDailyTotals(ctx context.Context, userID int64) ([]model.DailyTotal, error)
+	SumCost(ctx context.Context, userID int64, fromDay, toDay string) (float64, error)
+	TopModels(ctx context.Context, userID int64, fromDay, toDay string, limit int) ([]model.ModelUsage, error)
+	TopSites(ctx context.Context, userID int64, fromDay, toDay string, limit int) ([]model.SiteUsage, error)
+	FirstUsageDay(ctx context.Context, userID int64) (string, error)
+	Logs(ctx context.Context, userID int64, filter model.LogFilter) ([]model.LogEntry, int, error)
+	DistinctLogModels(ctx context.Context, userID int64) ([]string, error)
 }
 
 type Options struct {

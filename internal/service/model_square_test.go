@@ -301,7 +301,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	if saved.Status != "active" || saved.LastLogTS != baseline.LastLogTS || !saved.CheckedInToday || !saved.CheckinEnabled || saved.LastCheckinDay != baseline.LastCheckinDay || saved.LastSyncAt != baseline.LastSyncAt {
 		t.Fatalf("account state changed: %+v", saved)
 	}
-	models, err := m.store.ListModels(context.Background())
+	models, err := m.store.ListModels(context.Background(), 1)
 	if err != nil || len(models) != 1 {
 		t.Fatalf("public models not saved: %+v %v", models, err)
 	}
