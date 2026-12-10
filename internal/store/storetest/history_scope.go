@@ -1,4 +1,4 @@
-package sqlite
+package storetest
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"relayhub/internal/store"
 )
 
-func scopedTestSites(t *testing.T, st *Store) map[int64]*model.Site {
+func scopedTestSites(t *testing.T, st store.Store) map[int64]*model.Site {
 	t.Helper()
 	otherID, err := st.CreateUser(context.Background(), "history-member", "!", "member")
 	if err != nil {
@@ -23,9 +23,9 @@ func scopedTestSites(t *testing.T, st *Store) map[int64]*model.Site {
 	return sites
 }
 
-func TestUsageScopedByUser(t *testing.T) {
+func testUsageScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	sites := scopedTestSites(t, st)
 	for userID, site := range sites {
 		records := []model.UsageRecord{
@@ -100,9 +100,9 @@ func TestUsageScopedByUser(t *testing.T) {
 	}
 }
 
-func TestHistoryAndModelsScopedByUser(t *testing.T) {
+func testHistoryAndModelsScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	sites := scopedTestSites(t, st)
 	runIDs := map[int64]int64{}
 	for userID, site := range sites {

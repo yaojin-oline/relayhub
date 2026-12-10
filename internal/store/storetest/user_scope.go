@@ -1,4 +1,4 @@
-package sqlite
+package storetest
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 	"relayhub/internal/store"
 )
 
-func TestSitesScopedByUser(t *testing.T) {
+func testSitesScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	otherID, err := st.CreateUser(ctx, "other", "!", "member")
 	if err != nil {
 		t.Fatal(err)
@@ -90,9 +90,9 @@ func TestSitesScopedByUser(t *testing.T) {
 	}
 }
 
-func TestSettingsScopedByUser(t *testing.T) {
+func testSettingsScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	owner := model.DefaultSettings()
 	owner.SyncConcurrency = 7
 	if err := st.SaveSettings(ctx, 1, owner); err != nil {

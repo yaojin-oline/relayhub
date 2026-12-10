@@ -1,4 +1,4 @@
-package sqlite
+package storetest
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"relayhub/internal/store"
 )
 
-func bindNotifyUser(t *testing.T, st *Store, uid int64, channel, address, group string, now time.Time) {
+func bindNotifyUser(t *testing.T, st store.Store, uid int64, channel, address, group string, now time.Time) {
 	t.Helper()
 	id := fmt.Sprintf("%d-%s-%s", uid, channel, address)
 	if err := st.CreateNotifyChallenge(context.Background(), id, uid, channel, address, id, now); err != nil {
@@ -22,9 +22,9 @@ func bindNotifyUser(t *testing.T, st *Store, uid int64, channel, address, group 
 	}
 }
 
-func TestNotificationsScopedByUser(t *testing.T) {
+func testNotificationsScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	cfg := model.DefaultSettings()
 	cfg.SMTPEnabled = true
@@ -98,9 +98,9 @@ func TestNotificationsScopedByUser(t *testing.T) {
 	}
 }
 
-func TestNotificationDedupeScopedByUser(t *testing.T) {
+func testNotificationDedupeScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	now := time.Now()
 	cfg := model.DefaultSettings()
 	cfg.SMTPEnabled = true
@@ -120,9 +120,9 @@ func TestNotificationDedupeScopedByUser(t *testing.T) {
 	}
 }
 
-func TestQQBindingAndRepliesScopedByUser(t *testing.T) {
+func testQQBindingAndRepliesScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	now := time.Now()
 	// The older challenge must still work while another user's challenge is newer.
 	for _, uid := range []int64{1, 2} {
@@ -200,9 +200,9 @@ func TestQQBindingAndRepliesScopedByUser(t *testing.T) {
 	}
 }
 
-func TestNotifyChallengesAndRateScopedByUser(t *testing.T) {
+func testNotifyChallengesAndRateScopedByUser(t *testing.T, open Opener) {
 	ctx := context.Background()
-	st := testStore(t)
+	st := open(t)
 	now := time.Now()
 	for _, uid := range []int64{1, 2} {
 		for i := 0; i < 3; i++ {

@@ -86,7 +86,8 @@ type Store interface {
 }
 
 type Options struct {
-	Driver          string // Empty selects SQLite. Import its package to register it.
+	Driver          string // Empty selects SQLite. Import the driver package to register it.
+	DSN             string // PostgreSQL connection string.
 	Path            string
 	QueryTimeout    time.Duration // Zero selects 10 seconds.
 	VacuumEnabled   bool          // Off by default. Runs only while this store is idle.

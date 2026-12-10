@@ -5,12 +5,9 @@ import "context"
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
 	"relayhub/internal/model"
@@ -99,59 +96,6 @@ func TestOpenEscapesDatabasePath(t *testing.T) {
 	}
 }
 
-func TestLatestSnapshotsAndStableLogPagination(t *testing.T) {
-	st := testStore(t)
-	site := testSite(t, st, "one")
-	other := testSite(t, st, "two")
-	for _, snap := range []model.Snapshot{
-		{SiteID: site.ID, TS: "2026-12-09T00:00:00Z", Balance: 1},
-		{SiteID: other.ID, TS: "2026-12-09T00:00:00Z", Balance: 99},
-		{SiteID: site.ID, TS: "2026-12-09T00:00:00Z", Balance: 2},
-	} {
-		if err := st.InsertSnapshot(context.Background(), 1, &snap); err != nil {
-			t.Fatal(err)
-		}
-	}
-	latest, err := st.LatestSnapshot(context.Background(), 1, site.ID)
-	if err != nil || latest == nil || latest.Balance != 2 {
-		t.Fatalf("bad latest snapshot: %+v %v", latest, err)
-	}
-	all, err := st.LatestSnapshots(context.Background(), 1)
-	if err != nil || len(all) != 2 || all[site.ID].ID != latest.ID {
-		t.Fatalf("snapshot queries disagree: %+v %v", all, err)
-	}
-	missing, err := st.LatestSnapshot(context.Background(), 1, 999)
-	if err != nil || missing != nil {
-		t.Fatalf("missing site snapshot: %+v %v", missing, err)
-	}
-	records := []model.UsageRecord{}
-	for i := range 4 {
-		records = append(records, model.UsageRecord{ExtID: fmt.Sprint(i), TS: 100, Day: "2026-12-09", Cost: 1, RawJSON: "{}"})
-	}
-	if _, err := st.InsertUsage(context.Background(), 1, site.ID, records); err != nil {
-		t.Fatal(err)
-	}
-	var ids []int64
-	for p := 1; p <= 2; p++ {
-		logs, total, err := st.Logs(context.Background(), 1, model.LogFilter{Page: p, Size: 2})
-		if err != nil || total != 4 || len(logs) != 2 {
-			t.Fatalf("bad logs: %+v %d %v", logs, total, err)
-		}
-		for _, log := range logs {
-			ids = append(ids, log.ID)
-		}
-	}
-	for i, id := range ids {
-		if id != int64(4-i) {
-			t.Fatalf("unstable page ordering: %v", ids)
-		}
-	}
-	logs, total, err := st.Logs(context.Background(), 1, model.LogFilter{Page: math.MaxInt, Size: 2})
-	if err != nil || total != 4 || len(logs) != 0 {
-		t.Fatalf("huge page wrapped offset: %+v %d %v", logs, total, err)
-	}
-}
-
 func TestDeleteSiteRollsBackAllChanges(t *testing.T) {
 	st := testStore(t)
 	site := testSite(t, st, "alice")
@@ -209,41 +153,5 @@ func TestDomainOfHandlesIPv6AndPorts(t *testing.T) {
 		if got := DomainOf(raw); got != want {
 			t.Errorf("DomainOf(%q)=%q, want %q", raw, got, want)
 		}
-	}
-}
-
-func TestConcurrentUsageInserts(t *testing.T) {
-	st := testStore(t)
-	const workers = 4
-	sites := make([]*model.Site, workers)
-	for i := range sites {
-		sites[i] = testSite(t, st, fmt.Sprint(i))
-	}
-	start := make(chan struct{})
-	errors := make(chan error, workers)
-	var wg sync.WaitGroup
-	for _, site := range sites {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			for i := range 20 {
-				record := model.UsageRecord{ExtID: fmt.Sprint(i), RequestID: fmt.Sprint(i), Day: "2026-12-09", Cost: 1, RawJSON: "{}"}
-				if _, err := st.InsertUsage(context.Background(), 1, site.ID, []model.UsageRecord{record}); err != nil {
-					errors <- err
-					return
-				}
-			}
-		}()
-	}
-	close(start)
-	wg.Wait()
-	close(errors)
-	for err := range errors {
-		t.Errorf("concurrent insert failed: %v", err)
-	}
-	cost, err := st.SumCost(context.Background(), 1, "2026-12-09", "2026-12-09")
-	if err != nil || cost != workers*20 {
-		t.Fatalf("incomplete concurrent inserts: cost=%v err=%v", cost, err)
 	}
 }

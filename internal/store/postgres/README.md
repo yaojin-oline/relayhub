@@ -1,28 +1,37 @@
-# PostgreSQL branch contract
+# PostgreSQL storage
 
-PostgreSQL is a peer implementation of `store.Store` on an independent branch,
-for multiple accounts, multiple instances and larger datasets. It does not replace
-SQLite on the main branch. No PostgreSQL driver or implementation is included here.
+The `postgres` driver implements the complete `store.Store` contract with
+`database/sql` and pgx stdlib. The application imports both drivers; omitting
+`-db-driver` continues to select SQLite.
 
-Implement every flat method in `internal/store/store.go`; keep names, domain
-models, HTTP JSON fields, return conventions and ordering. Do not embed SQLite or
-import its package. Register the driver with `store.Register` from the composition
-root's imported driver package. `store.Open(ctx, Options)` defaults to SQLite.
-The binary imports its driver explicitly, avoiding an import cycle between the
-contract, factory and implementations.
+```sh
+go run ./cmd/relayhub -web -db-driver postgres \
+  -db-dsn 'postgres://relayhub:password@localhost:5432/relayhub?sslmode=disable'
+```
 
-Every operation accepts the caller's context, applies the configured query timeout
-(default 10 seconds), and propagates database errors. Existing sentinel notification
-errors belong to the shared contract. Transactions supply a scoped `store.Store`;
-all callback queries use the same connection and nested operations cannot commit
-or roll back the parent. Preserve atomic login snapshots, usage/daily/cursor/run
-batches, notification reservation, and the verification rate-limit commit semantics.
-Never hold a write transaction across HTTP requests. Preserve partial successful
-log pages and their continuation state on upstream failures.
+Create the database before starting the application. `Open` executes the embedded
+`internal/store/schema/postgres.sql` atomically and idempotently. The configured
+search path determines the schema. The initial administrator password is written
+to `initial_password.txt` in `-data-dir`, as with SQLite. All instances sharing a
+store must also share the credential encryption key from that data directory.
 
-Domain structs remain in `internal/model`, with storage query result structs in
-`internal/store/types.go`. Credentials are opaque encrypted payloads handled by
-`internal/secure`; preserve the existing SQLite TEXT wire format on the SQLite
-branch. Account ownership, PostgreSQL parameter syntax, migrations, sequences,
-conflict handling and concurrency control are the PostgreSQL branch's concerns;
-SQLite SQL, PRAGMAs and migration tracking are not portable contracts.
+ISO8601 timestamps and encrypted v1 credentials retain their TEXT representation;
+Unix-second fields remain BIGINT. Inserts that return an identifier use
+`RETURNING id`. Transactions use savepoints for nested operations. A transaction
+advisory lock scoped to the database and schema serializes transactional batches,
+including usage deduplication, daily summaries, notification quotas and password
+initialization, across instances. Readers and individual SQL writes can proceed
+concurrently. `-db-query-timeout` applies to PostgreSQL operations; `-db-vacuum`
+is SQLite-only (PostgreSQL manages vacuuming itself).
+
+Run the shared behavior suite and PostgreSQL integration tests with a disposable
+test database whose user can create schemas:
+
+```sh
+RELAYHUB_TEST_POSTGRES_DSN='postgres://postgres:password@localhost:5432/relayhub_test?sslmode=disable' \
+  go test ./internal/store/...
+```
+
+Tests create and drop isolated schemas. Without this environment variable,
+PostgreSQL integration tests skip; the same behavior suite still runs on SQLite.
+An explicitly configured but unavailable PostgreSQL database fails the tests.
