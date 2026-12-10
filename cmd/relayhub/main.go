@@ -26,6 +26,11 @@ import (
 	"relayhub/internal/telemetry"
 )
 
+// Version 是构建期注入的版本号：
+//
+//	go build -ldflags "-X main.Version=1.2.3" ./cmd/relayhub
+var Version = "1.0.0"
+
 func main() {
 	var (
 		webMode      = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
@@ -78,13 +83,15 @@ func main() {
 		log.Fatalf("监听 %s 失败: %v", *addr, err)
 	}
 	_, installErr := os.Stat(filepath.Join(absData, "install_id"))
-	reporter := telemetry.New(st, absData, mgr.Settings(), log.Default())
+	reporter := telemetry.New(st, absData, mgr.Settings(), log.Default(), Version)
+	reporter.SetRulesReloader(func() error { return mgr.ReloadRules() })
 	if os.IsNotExist(installErr) {
 		log.Printf("已启用匿名遥测；可在设置页一键关闭")
 	}
 	reporter.Start(context.Background())
 	defer reporter.Stop()
 	apiServer := api.New(mgr, absData)
+	apiServer.SetVersion(Version)
 	apiServer.SetTelemetry(reporter)
 	var handler http.Handler = apiServer.Handler()
 	if cred := os.Getenv("RELAYHUB_AUTH"); cred != "" {

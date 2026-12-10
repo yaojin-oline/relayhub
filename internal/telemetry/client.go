@@ -39,9 +39,11 @@ type Status struct {
 	InstallID       string `json:"install_id"`
 	Endpoint        string `json:"endpoint"`
 	LastBeatAt      string `json:"last_beat_at"`
+	Version         string `json:"version"`
 	UpdateAvailable bool   `json:"update_available"`
 	UpdateRequired  bool   `json:"update_required"`
 	LatestVersion   string `json:"latest_version"`
+	UpdateURL       string `json:"update_url"`
 }
 type Reporter struct {
 	Store                          store.Store
@@ -52,14 +54,20 @@ type Reporter struct {
 	installID, firstSeen, lastBeat string
 	config                         Config
 	cancel                         context.CancelFunc
+	rulesReloader                  func() error
+	lastConfigAt                   time.Time
 }
 
-func New(st store.Store, dataDir string, settings model.Settings, logger *log.Logger) *Reporter {
+// New 创建上报器。version 由构建期注入（见 main.Version），留空时回落为 dev。
+func New(st store.Store, dataDir string, settings model.Settings, logger *log.Logger, version string) *Reporter {
 	endpoint := strings.TrimRight(settings.TelemetryEndpoint, "/")
 	if endpoint == "" {
-		endpoint = "https://telemetry.example.workers.dev"
+		endpoint = "https://telemetry.yaojin.online"
 	}
-	r := &Reporter{Store: st, DataDir: dataDir, Endpoint: endpoint, Version: "1.0.0", Logger: logger, enabled: settings.TelemetryEnabled}
+	if strings.TrimSpace(version) == "" {
+		version = "dev"
+	}
+	r := &Reporter{Store: st, DataDir: dataDir, Endpoint: endpoint, Version: version, Logger: logger, enabled: settings.TelemetryEnabled}
 
 	r.loadID()
 	r.loadState()
@@ -143,6 +151,13 @@ func (r *Reporter) SetEndpoint(endpoint string) {
 }
 
 func (r *Reporter) Enabled() bool { r.mu.RLock(); defer r.mu.RUnlock(); return r.enabled }
+
+// SetRulesReloader 注册规则热重载回调：远端规则落盘后立刻让 Manager 重新加载。
+func (r *Reporter) SetRulesReloader(fn func() error) {
+	r.mu.Lock()
+	r.rulesReloader = fn
+	r.mu.Unlock()
+}
 func (r *Reporter) Start(ctx context.Context) {
 	r.mu.Lock()
 	if r.cancel != nil {
@@ -266,7 +281,39 @@ func (r *Reporter) BeatNow(ctx context.Context) error {
 func (r *Reporter) Status() Status {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return Status{Enabled: r.enabled, InstallID: r.installID, Endpoint: r.Endpoint, LastBeatAt: r.lastBeat, UpdateAvailable: CompareVersion(r.Version, r.config.LatestVersion) < 0, UpdateRequired: CompareVersion(r.Version, r.config.MinVersion) < 0, LatestVersion: r.config.LatestVersion}
+	return Status{Enabled: r.enabled, InstallID: r.installID, Endpoint: r.Endpoint, LastBeatAt: r.lastBeat,
+		Version:         r.Version,
+		UpdateAvailable: CompareVersion(r.Version, r.config.LatestVersion) < 0,
+		UpdateRequired:  CompareVersion(r.Version, r.config.MinVersion) < 0,
+		LatestVersion:   r.config.LatestVersion,
+		UpdateURL:       r.config.UpdateURL}
+}
+
+// ConfigView 是给「关于 / 版本页」的只读视图：当前版本、远端最新版本、下载地址与公告。
+type ConfigView struct {
+	Version            string `json:"version"`
+	LatestVersion      string `json:"latest_version"`
+	MinVersion         string `json:"min_version"`
+	UpdateURL          string `json:"update_url"`
+	UpdateAvailable    bool   `json:"update_available"`
+	UpdateRequired     bool   `json:"update_required"`
+	Notice             any    `json:"notice"`
+	DomainRulesVersion int    `json:"domain_rules_version"`
+}
+
+func (r *Reporter) ConfigView() ConfigView {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return ConfigView{
+		Version:            r.Version,
+		LatestVersion:      r.config.LatestVersion,
+		MinVersion:         r.config.MinVersion,
+		UpdateURL:          r.config.UpdateURL,
+		UpdateAvailable:    CompareVersion(r.Version, r.config.LatestVersion) < 0,
+		UpdateRequired:     CompareVersion(r.Version, r.config.MinVersion) < 0,
+		Notice:             r.config.Notice,
+		DomainRulesVersion: r.config.DomainRulesVersion,
+	}
 }
 func (r *Reporter) UpdateConfig(ctx context.Context) error {
 	c, e := FetchConfig(ctx, r.Endpoint)
@@ -275,8 +322,18 @@ func (r *Reporter) UpdateConfig(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	r.config = c
+	r.lastConfigAt = time.Now()
+	reload := r.rulesReloader
 	r.mu.Unlock()
-	return SaveMergedRules(r.DataDir, c.DomainRules)
+	if e := SaveMergedRules(r.DataDir, c.DomainRules); e != nil {
+		return e
+	}
+	if reload != nil && len(c.DomainRules) > 0 {
+		if e := reload(); e != nil {
+			r.Logger.Printf("域名规则热重载失败: %v", e)
+		}
+	}
+	return nil
 }
 func (r *Reporter) ResetID() error {
 	r.mu.Lock()

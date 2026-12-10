@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"relayhub/internal/adapters"
@@ -33,6 +34,11 @@ type Server struct {
 	dataDir   string
 	handler   http.Handler
 	telemetry *telemetry.Reporter
+	version   string
+
+	updateMu   sync.Mutex
+	updateAt   time.Time
+	updateBody []byte
 }
 
 type envelope struct {
@@ -52,6 +58,16 @@ func New(mgr *service.Manager, dataDir string) *Server {
 func (s *Server) Handler() http.Handler { return s.handler }
 
 func (s *Server) SetTelemetry(r *telemetry.Reporter) { s.telemetry = r }
+
+// SetVersion 由 main 注入构建期版本号（go build -ldflags "-X main.Version=x.y.z"）。
+func (s *Server) SetVersion(v string) { s.version = v }
+
+func (s *Server) metaVersion() string {
+	if s.version == "" {
+		return "dev"
+	}
+	return s.version
+}
 
 func (s *Server) withCommon(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +101,7 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
+	mux.HandleFunc("GET /api/update/latest", s.handleUpdateLatest)
 	mux.HandleFunc("GET /api/tools/cfsolve", StatusHandler)
 	mux.HandleFunc("POST /api/tools/cfsolve/download", DownloadHandler)
 
@@ -182,11 +199,60 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	counts, _ := s.mgr.Store().DebugCounts(r.Context())
 	writeOK(w, map[string]any{
-		"version":   "1.0.0",
+		"version":   s.metaVersion(),
 		"data_dir":  s.dataDir,
 		"db_counts": counts,
 		"settings":  s.publicSettings(),
 	})
+}
+
+// handleUpdateLatest 代理 GitHub Release API：国内直连 api.github.com 会被污染或限流，这里带 5 分钟缓存。
+// 返回体与 GitHub 同构（tag_name / name / html_url / body / published_at），前端无需改动。
+func (s *Server) handleUpdateLatest(w http.ResponseWriter, r *http.Request) {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if len(s.updateBody) > 0 && time.Since(s.updateAt) < 5*time.Minute {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		_, _ = w.Write(s.updateBody)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/yaojin-oline/relayhub/releases/latest", nil)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "RelayHub/"+s.metaVersion())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "无法连接 GitHub："+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		writeError(w, http.StatusBadGateway, "GitHub 返回 "+resp.Status)
+		return
+	}
+	var out struct {
+		TagName     string `json:"tag_name"`
+		Name        string `json:"name"`
+		HTMLURL     string `json:"html_url"`
+		Body        string `json:"body"`
+		PublishedAt string `json:"published_at"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	body, _ := json.Marshal(out)
+	s.updateBody = body
+	s.updateAt = time.Now()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write(body)
 }
 
 func (s *Server) handleListSites(w http.ResponseWriter, r *http.Request) {

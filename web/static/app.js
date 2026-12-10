@@ -39,12 +39,34 @@ const state = {
   syncing: false,
   meta: null,
   telemetryStatus: null,
+  updateCheck: {
+    status: 'idle', // 'idle' | 'checking' | 'available' | 'latest' | 'error'
+    currentVersion: '',
+    latestVersion: '',
+    releaseName: '',
+    releaseUrl: '',
+    releaseNotes: '',
+    publishedAt: '',
+    checkedAt: '',
+    error: '',
+  },
+  startupUpdatePrompted: false,
 };
 
 let shell = null;
 
 const PALETTE = ['#2563eb', '#10b981', '#8b5cf6', '#f59e0b', '#e36d83', '#71717a', '#3b82f6', '#14b8a6', '#a855f7', '#a1a1aa'];
 const DEFAULT_TAG_REGEX = '^\\s*\\[([^\\]]+)\\]\\s*(.+?)\\s*$';
+const IGNORED_UPDATE_VERSION_KEY = 'rh-ignored-update-version-v1';
+const PROJECT_INFO = {
+  name: '联枢 RelayHub',
+  repo: 'yaojin-oline/relayhub',
+  repoUrl: 'https://github.com/yaojin-oline/relayhub',
+  releasesUrl: 'https://github.com/yaojin-oline/relayhub/releases',
+  latestReleaseApi: '/api/update/latest',
+  qqGroup: '1126349285',
+  qqGroupUrl: 'https://qm.qq.com/q/X5lSd6i5YQ',
+};
 
 const PAGE_META = {
   dashboard: { title: '仪表盘', sub: '聚合所有中转站的余额、消耗与模型价格' },
@@ -52,7 +74,7 @@ const PAGE_META = {
   models: { title: '模型广场', sub: '发现精选 AI 模型，比较跨站价格与覆盖' },
   logs: { title: '调用记录', sub: '按站点、模型和时间检索历史调用' },
   analysis: { title: '用量画像', sub: '以首个 7 天为基准，工作日 / 周末分开建模' },
-  settings: { title: '设置', sub: '网络、自动化、通知推送、模型标签与域名规则' },
+  settings: { title: '设置', sub: '网络、自动化、通知推送、模型标签、域名规则与关于' },
 };
 
 const ICONS = {
@@ -88,6 +110,10 @@ const ICONS = {
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14h2"/>',
   bell: '<path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  users: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>',
+  github: '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 00-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0020 4.77 5.07 5.07 0 0019.91 1S18.73.65 16 2.48a13.38 13.38 0 00-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 005 4.77a5.44 5.44 0 00-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 009 18.13V22"/>',
+  arrowUp: '<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5L12 8l3.5 3.5"/>',
 };
 
 function isDarkTheme() {
@@ -1427,6 +1453,275 @@ const ROUTES = {
   settings: renderSettingsPage,
 };
 
+
+/* ------------------------------------------------------------------ */
+/* version check & update prompt                                       */
+/* ------------------------------------------------------------------ */
+
+function normalizeVersion(v) {
+  return String(v || '').trim().replace(/^v/i, '');
+}
+
+function displayVersion(v) {
+  const norm = normalizeVersion(v);
+  return norm ? `v${norm}` : '—';
+}
+
+function parseSemver(v) {
+  const clean = normalizeVersion(v).split('+')[0];
+  if (!clean) return null;
+  const dashIdx = clean.indexOf('-');
+  const coreStr = dashIdx >= 0 ? clean.slice(0, dashIdx) : clean;
+  const preStr = dashIdx >= 0 ? clean.slice(dashIdx + 1) : '';
+  const coreParts = coreStr.split('.').map(part => {
+    const n = parseInt(part, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+  while (coreParts.length < 3) coreParts.push(0);
+  const preParts = preStr ? preStr.split('.') : [];
+  return { core: coreParts, pre: preParts };
+}
+
+function compareVersions(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  const maxCore = Math.max(pa.core.length, pb.core.length);
+  for (let i = 0; i < maxCore; i++) {
+    const va = pa.core[i] || 0;
+    const vb = pb.core[i] || 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  if (!pa.pre.length && !pb.pre.length) return 0;
+  if (!pa.pre.length) return 1;
+  if (!pb.pre.length) return -1;
+  const maxPre = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < maxPre; i++) {
+    if (i >= pa.pre.length) return -1;
+    if (i >= pb.pre.length) return 1;
+    const xa = pa.pre[i];
+    const xb = pb.pre[i];
+    const na = /^\d+$/.test(xa);
+    const nb = /^\d+$/.test(xb);
+    if (na && nb) {
+      const diff = Number(xa) - Number(xb);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    } else if (na !== nb) {
+      return na ? -1 : 1;
+    } else if (xa !== xb) {
+      return xa > xb ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+function getCurrentVersion() {
+  return normalizeVersion(state.meta?.version || '1.0.0') || '1.0.0';
+}
+
+function getIgnoredUpdateVersion() {
+  try {
+    return normalizeVersion(localStorage.getItem(IGNORED_UPDATE_VERSION_KEY) || '');
+  } catch (e) {
+    return '';
+  }
+}
+
+function setIgnoredUpdateVersion(version) {
+  const norm = normalizeVersion(version);
+  try {
+    if (norm) localStorage.setItem(IGNORED_UPDATE_VERSION_KEY, norm);
+    else localStorage.removeItem(IGNORED_UPDATE_VERSION_KEY);
+  } catch (e) { /* ignore */ }
+}
+
+function isVersionIgnored(version) {
+  const norm = normalizeVersion(version);
+  return !!norm && getIgnoredUpdateVersion() === norm;
+}
+
+function updateAboutNavIndicator() {
+  const btn = document.querySelector('.settings-nav-btn[data-settings-tab="about"]');
+  if (!btn) return;
+  const hasUpdate = state.updateCheck?.status === 'available';
+  let dot = btn.querySelector('.settings-update-dot');
+  if (hasUpdate && !dot) {
+    dot = document.createElement('span');
+    dot.className = 'settings-update-dot';
+    dot.title = `发现新版本 ${displayVersion(state.updateCheck.latestVersion)}`;
+    btn.appendChild(dot);
+  } else if (!hasUpdate && dot) {
+    dot.remove();
+  }
+}
+
+function openUpdateModal(info) {
+  const u = info || state.updateCheck;
+  if (!u || !u.latestVersion) return;
+  const curVer = displayVersion(u.currentVersion || getCurrentVersion());
+  const newVer = displayVersion(u.latestVersion);
+  const releaseUrl = u.releaseUrl || PROJECT_INFO.releasesUrl;
+  const notes = (u.releaseNotes || '').trim() || '请前往 GitHub Release 页面查看本次版本的详细更新日志与下载安装包。';
+  const pubText = u.publishedAt ? `发布于 ${fmtDateTime(u.publishedAt)}` : '';
+  const alreadyIgnored = isVersionIgnored(u.latestVersion);
+
+  const html = `${modalHead('发现新版本', `${u.releaseName && u.releaseName !== newVer ? `${esc(u.releaseName)} · ` : ''}${pubText || '有新的 RelayHub 版本可供更新'}`)}
+    <div class="modal-body">
+      <div class="update-modal-versions">
+        <div class="update-version-cell">
+          <div class="label">当前版本</div>
+          <div class="val">${esc(curVer)}</div>
+        </div>
+        <div class="update-version-cell latest">
+          <div class="label">最新版本</div>
+          <div class="val">${esc(newVer)}</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>更新说明</label>
+        <div class="update-modal-notes">${esc(notes)}</div>
+      </div>
+    </div>
+    <div class="modal-foot update-modal-foot">
+      <button type="button" class="btn ghost update-ignore-btn" id="modalIgnoreUpdateBtn">${alreadyIgnored ? '恢复启动提醒' : '忽略此次更新'}</button>
+      <button type="button" class="btn ghost" data-close>稍后提醒</button>
+      <a class="btn primary" id="modalGetUpdateBtn" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 14)} 获取更新</a>
+    </div>`;
+
+  openModal(html, {
+    initialFocus: '#modalGetUpdateBtn',
+  });
+
+  document.getElementById('modalIgnoreUpdateBtn')?.addEventListener('click', () => {
+    if (alreadyIgnored) {
+      setIgnoredUpdateVersion('');
+      closeModal('restore-update');
+      if (state.route === 'settings' && state.settingsTab === 'about') {
+        paintSettingsPanel('about');
+      }
+      toast('已恢复启动更新提醒', 'ok', 2400);
+      return;
+    }
+    setIgnoredUpdateVersion(u.latestVersion);
+    closeModal('ignore-update');
+    if (state.route === 'settings' && state.settingsTab === 'about') {
+      paintSettingsPanel('about');
+    }
+    toast(`已忽略 ${newVer} 的启动更新提醒，可随时在「设置 - 关于」中手动获取`, 'info', 4200);
+  });
+
+  document.getElementById('modalGetUpdateBtn')?.addEventListener('click', () => {
+    closeModal('get-update');
+  });
+}
+
+function scheduleStartupUpdateModal(info) {
+  const tryOpen = () => {
+    if (state.startupUpdatePrompted) return;
+    if (isVersionIgnored(info.latestVersion)) return;
+    const modalRoot = document.getElementById('modalRoot');
+    if (modalRoot && modalRoot.children.length > 0) return;
+    state.startupUpdatePrompted = true;
+    openUpdateModal(info);
+  };
+  const splash = document.getElementById('ls-splash');
+  if (splash) {
+    // Wait until cold-start splash finishes revealing the app before showing the dialog.
+    setTimeout(tryOpen, 1850);
+  } else {
+    tryOpen();
+  }
+}
+
+let updateCheckInFlight = null;
+
+async function checkForUpdates({ manual = false, showModalOnUpdate = false } = {}) {
+  if (updateCheckInFlight) return updateCheckInFlight;
+  const currentVersion = getCurrentVersion();
+  state.updateCheck = {
+    ...state.updateCheck,
+    status: 'checking',
+    currentVersion,
+    error: '',
+  };
+  if (state.route === 'settings' && state.settingsTab === 'about') {
+    paintSettingsPanel('about');
+  }
+
+  updateCheckInFlight = (async () => {
+    try {
+      const resp = await fetch(PROJECT_INFO.latestReleaseApi, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      });
+      if (!resp.ok) {
+        if (resp.status === 404) {
+          throw new Error('仓库暂未发布 Release 版本');
+        }
+        if (resp.status === 403 || resp.status === 429) {
+          throw new Error('GitHub API 请求频率受限，请稍后再试');
+        }
+        throw new Error(`检查更新失败（HTTP ${resp.status}）`);
+      }
+      const data = await resp.json();
+      const latestVersion = normalizeVersion(data?.tag_name || data?.name || '');
+      if (!latestVersion) {
+        throw new Error('未获取到有效的远程版本号');
+      }
+      const hasUpdate = compareVersions(latestVersion, currentVersion) > 0;
+      const nextState = {
+        status: hasUpdate ? 'available' : 'latest',
+        currentVersion,
+        latestVersion,
+        releaseName: String(data?.name || data?.tag_name || '').trim(),
+        releaseUrl: String(data?.html_url || PROJECT_INFO.releasesUrl).trim(),
+        releaseNotes: String(data?.body || '').trim(),
+        publishedAt: String(data?.published_at || '').trim(),
+        checkedAt: new Date().toISOString(),
+        error: '',
+      };
+      state.updateCheck = nextState;
+      updateAboutNavIndicator();
+      if (state.route === 'settings' && state.settingsTab === 'about') {
+        paintSettingsPanel('about');
+      }
+
+      if (hasUpdate) {
+        if (manual) {
+          toast(`发现新版本 ${displayVersion(latestVersion)}`, 'info', 4000);
+          if (showModalOnUpdate) openUpdateModal(nextState);
+        } else if (showModalOnUpdate && !isVersionIgnored(latestVersion)) {
+          scheduleStartupUpdateModal(nextState);
+        }
+      } else if (manual) {
+        toast(`当前已是最新版本（${displayVersion(currentVersion)}）`, 'ok', 3000);
+      }
+      return nextState;
+    } catch (err) {
+      const message = err?.message || '网络异常，无法连接 GitHub 检查更新';
+      state.updateCheck = {
+        ...state.updateCheck,
+        status: 'error',
+        currentVersion,
+        checkedAt: new Date().toISOString(),
+        error: message,
+      };
+      updateAboutNavIndicator();
+      if (state.route === 'settings' && state.settingsTab === 'about') {
+        paintSettingsPanel('about');
+      }
+      if (manual) {
+        toast(message, 'err', 5000);
+      }
+      return state.updateCheck;
+    } finally {
+      updateCheckInFlight = null;
+    }
+  })();
+
+  return updateCheckInFlight;
+}
+
 const SETTINGS_SECTIONS = [
   { id: 'network', label: '网络与验证', desc: '指纹、代理与人机验证', icon: 'shield', dirtyGroup: 'settings' },
   { id: 'auto', label: '自动化与同步', desc: '调度、签到与日志分页', icon: 'sync', dirtyGroup: 'settings' },
@@ -1435,6 +1730,7 @@ const SETTINGS_SECTIONS = [
   { id: 'rules', label: '域名规则', desc: '按域名覆盖二改接口', icon: 'sliders', dirtyGroup: 'rules' },
   { id: 'data', label: '数据与备份', desc: '数据库统计与导出', icon: 'download' },
   { id: 'runs', label: '同步记录', desc: '最近 30 条后台任务', icon: 'list' },
+  { id: 'about', label: '关于', desc: '项目链接、官方群与检查更新', icon: 'info' },
 ];
 
 function parseHash() {
@@ -3495,6 +3791,120 @@ function settingsSectionHtml(tab) {
     </section>`;
   }
 
+  if (tab === 'about') {
+    const curVer = getCurrentVersion();
+    const u = state.updateCheck || {};
+    const checking = u.status === 'checking';
+    const hasUpdate = u.status === 'available' && !!u.latestVersion;
+    const isLatest = u.status === 'latest';
+    const hasError = u.status === 'error';
+    const ignored = hasUpdate && isVersionIgnored(u.latestVersion);
+    const releaseUrl = u.releaseUrl || PROJECT_INFO.releasesUrl;
+
+    let statusPill = '<span class="pill neutral">尚未检查更新</span>';
+    if (checking) statusPill = '<span class="pill info"><span class="pill-spinner" aria-hidden="true"></span>正在检查更新…</span>';
+    else if (hasUpdate) statusPill = `<span class="pill warn">发现新版本 ${esc(displayVersion(u.latestVersion))}</span>`;
+    else if (isLatest) statusPill = '<span class="pill ok">已是最新版本</span>';
+    else if (hasError) statusPill = '<span class="pill danger">检查失败</span>';
+
+    const updateBoxHtml = hasUpdate ? `
+      <div class="about-update-box">
+        <div class="about-update-head">
+          <div class="about-update-title">
+            ${icon('arrowUp', 16)}
+            <span>新版本 ${esc(displayVersion(u.latestVersion))} 已发布</span>
+            ${ignored ? '<span class="pill neutral">已忽略启动弹窗</span>' : ''}
+          </div>
+          ${u.publishedAt ? `<span class="about-update-meta">发布于 ${esc(fmtDateTime(u.publishedAt))}</span>` : ''}
+        </div>
+        ${u.releaseNotes ? `<div class="about-update-notes">${esc(u.releaseNotes)}</div>` : ''}
+        <div class="about-update-actions">
+          <button type="button" class="btn primary small" id="openUpdateModalBtn">${icon('download', 14)} 获取更新</button>
+          <a class="btn ghost small" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 13)} 前往 GitHub Release</a>
+          ${ignored
+            ? '<button type="button" class="btn ghost small" id="restoreUpdateBtn">恢复启动提醒</button>'
+            : '<button type="button" class="btn ghost small" id="ignoreUpdateBtn">忽略此次更新</button>'}
+        </div>
+      </div>` : '';
+
+    const errorBoxHtml = hasError ? `
+      <div class="notice warn" style="margin-bottom:16px">
+        ${esc(u.error || '检查更新失败')}。你也可以直接前往 <a href="${esc(PROJECT_INFO.releasesUrl)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">GitHub Releases</a> 查看最新版本。
+      </div>` : '';
+
+    return `<section class="card pad">
+      <div class="settings-card-head">
+        <div><h3>关于 ${esc(PROJECT_INFO.name)}</h3><p>版本信息、自动更新检查、项目仓库与官方交流群</p></div>
+      </div>
+
+      <div class="about-hero">
+        <div class="about-brand">
+          <div class="about-logo">${brandLogoSvg(32)}</div>
+          <div class="about-brand-info">
+            <div class="about-brand-title">
+              <h4>${esc(PROJECT_INFO.name)}</h4>
+              <span class="tag">${esc(displayVersion(curVer))}</span>
+              ${statusPill}
+            </div>
+            <p class="about-brand-sub">
+              多中转站余额、用量与模型价格聚合面板${u.checkedAt ? ` · 上次检查 ${esc(fmtDateTime(u.checkedAt))}` : ''}
+            </p>
+          </div>
+        </div>
+        <div class="about-hero-actions">
+          <button type="button" class="btn ${hasUpdate ? 'ghost' : 'primary'}" id="checkUpdateBtn" ${checking ? 'disabled' : ''}>
+            ${icon('refresh', 14)} ${checking ? '检查中…' : '检查更新'}
+          </button>
+          ${hasUpdate
+            ? `<button type="button" class="btn primary" id="heroGetUpdateBtn">${icon('download', 14)} 获取更新</button>`
+            : `<a class="btn ghost" href="${esc(PROJECT_INFO.releasesUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 14)} Releases</a>`}
+        </div>
+      </div>
+
+      ${updateBoxHtml}
+      ${errorBoxHtml}
+
+      <div class="settings-subhead">项目与社区</div>
+      <div class="about-links">
+        <div class="about-link-card">
+          <div class="about-link-head">
+            <div class="about-link-icon">${icon('github', 18)}</div>
+            <div>
+              <div class="about-link-title">项目地址（GitHub）</div>
+              <div class="about-link-desc">查看源码、提交反馈或获取最新版本</div>
+            </div>
+          </div>
+          <div class="copy-field">
+            <span>${esc(PROJECT_INFO.repoUrl)}</span>
+            <button type="button" class="btn small ghost" data-copy="${esc(PROJECT_INFO.repoUrl)}">${icon('copy', 13)} 复制</button>
+          </div>
+          <div class="about-link-actions">
+            <a class="btn small primary" href="${esc(PROJECT_INFO.repoUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 13)} 打开项目主页</a>
+            <a class="btn small ghost" href="${esc(PROJECT_INFO.releasesUrl)}" target="_blank" rel="noopener noreferrer">查看发行版</a>
+          </div>
+        </div>
+
+        <div class="about-link-card">
+          <div class="about-link-head">
+            <div class="about-link-icon">${icon('users', 18)}</div>
+            <div>
+              <div class="about-link-title">官方交流群（QQ 群）</div>
+              <div class="about-link-desc">群号：<b class="num">${esc(PROJECT_INFO.qqGroup)}</b> · 使用交流、问题反馈与更新通知</div>
+            </div>
+          </div>
+          <div class="copy-field">
+            <span>QQ 群：${esc(PROJECT_INFO.qqGroup)}</span>
+            <button type="button" class="btn small ghost" data-copy="${esc(PROJECT_INFO.qqGroup)}">${icon('copy', 13)} 复制群号</button>
+          </div>
+          <div class="about-link-actions">
+            <a class="btn small primary" href="${esc(PROJECT_INFO.qqGroupUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 13)} 一键加群</a>
+            <button type="button" class="btn small ghost" data-copy="${esc(PROJECT_INFO.qqGroupUrl)}">${icon('copy', 13)} 复制加群链接</button>
+          </div>
+        </div>
+      </div>
+    </section>`;
+  }
+
   const kindLabel = { sync: '同步', login: '登录', models: '模型', checkin: '签到' };
   const runRows = runs.map(r => `<tr>
     <td class="nowrap">${fmtDateTime(r.started_at)}</td>
@@ -3543,6 +3953,7 @@ function paintSettingsPanel(tab) {
   hydrateSelects(panel);
   bindSettingsPanelEvents(activeTab);
   updateSettingsDirtyIndicators();
+  updateAboutNavIndicator();
 }
 
 async function renderSettingsPage(tab = 'network') {
@@ -3857,6 +4268,26 @@ function bindSettingsPanelEvents(tab) {
       toast('导出已开始', 'ok');
     } catch (err) { toast(err.message, 'err'); }
   });
+
+  if (tab === 'about') {
+    document.getElementById('checkUpdateBtn')?.addEventListener('click', () => {
+      checkForUpdates({ manual: true, showModalOnUpdate: true });
+    });
+    const openUpdate = () => openUpdateModal(state.updateCheck);
+    document.getElementById('openUpdateModalBtn')?.addEventListener('click', openUpdate);
+    document.getElementById('heroGetUpdateBtn')?.addEventListener('click', openUpdate);
+    document.getElementById('ignoreUpdateBtn')?.addEventListener('click', () => {
+      if (!state.updateCheck?.latestVersion) return;
+      setIgnoredUpdateVersion(state.updateCheck.latestVersion);
+      paintSettingsPanel('about');
+      toast(`已忽略 ${displayVersion(state.updateCheck.latestVersion)} 的启动更新提醒`, 'info', 3000);
+    });
+    document.getElementById('restoreUpdateBtn')?.addEventListener('click', () => {
+      setIgnoredUpdateVersion('');
+      paintSettingsPanel('about');
+      toast('已恢复启动更新提醒', 'ok', 2200);
+    });
+  }
 
   document.getElementById('refreshSyncRuns')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -4333,6 +4764,9 @@ async function init() {
 
   // 后台加载 meta
   state.meta = await metaPromise;
+
+  // 启动时自动检查 GitHub Release 新版本，检测到未忽略的新版本时弹窗询问
+  checkForUpdates({ manual: false, showModalOnUpdate: true });
 }
 
 init();
