@@ -27,10 +27,12 @@ import (
 
 func main() {
 	var (
-		webMode = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
-		addr    = flag.String("addr", "127.0.0.1:8787", "监听地址")
-		dataDir = flag.String("data-dir", "data", "数据目录")
-		open    = flag.Bool("open", false, "启动后打开默认浏览器")
+		webMode      = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
+		addr         = flag.String("addr", "127.0.0.1:8787", "监听地址")
+		dataDir      = flag.String("data-dir", "data", "数据目录")
+		vacuum       = flag.Bool("db-vacuum", false, "空闲时执行数据库 VACUUM（默认关闭）")
+		queryTimeout = flag.Duration("db-query-timeout", 10*time.Second, "单次数据库操作超时")
+		open         = flag.Bool("open", false, "启动后打开默认浏览器")
 	)
 	flag.Parse()
 
@@ -48,7 +50,7 @@ func main() {
 		defer logFile.Close()
 	}
 
-	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(absData, "relayhub.db")})
+	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(absData, "relayhub.db"), QueryTimeout: *queryTimeout, VacuumEnabled: *vacuum})
 	if err != nil {
 		log.Fatalf("打开数据库失败: %v", err)
 	}

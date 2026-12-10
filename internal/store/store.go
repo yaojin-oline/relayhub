@@ -78,9 +78,11 @@ type Store interface {
 }
 
 type Options struct {
-	Driver       string // Empty selects SQLite. Import its package to register it.
-	Path         string
-	QueryTimeout time.Duration // Zero selects 10 seconds.
+	Driver          string // Empty selects SQLite. Import its package to register it.
+	Path            string
+	QueryTimeout    time.Duration // Zero selects 10 seconds.
+	VacuumEnabled   bool          // Off by default. Runs only while this store is idle.
+	VacuumIdleAfter time.Duration // Zero selects 5 minutes.
 }
 
 var ErrBindingCode = errors.New("绑定码无效、过期、已撤销或尝试过多")

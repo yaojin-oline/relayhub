@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log"
 	_ "modernc.org/sqlite"
 	"net/url"
 	"os"
@@ -17,19 +19,31 @@ type Store struct {
 	db           *sql.DB
 	tx           *sql.Tx
 	queryTimeout time.Duration
+	maintenance  *maintenance
 }
 
 type Options = store.Options
 
-func (s *Store) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	timeout := s.queryTimeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
+func (s *Store) timeout() time.Duration {
+	if s.queryTimeout > 0 {
+		return s.queryTimeout
 	}
-	return context.WithTimeout(ctx, timeout)
+	return 10 * time.Second
+}
+func (s *Store) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout())
+	state := s.maintenance
+	if state == nil {
+		return ctx, cancel
+	}
+	state.gate.RLock()
+	state.lastActivity.Store(time.Now().UnixNano())
+	return ctx, func() { cancel(); state.lastActivity.Store(time.Now().UnixNano()); state.gate.RUnlock() }
 }
 
 func Open(ctx context.Context, options Options) (*Store, error) {
+	ctx, cancel := context.WithTimeout(ctx, (&Store{queryTimeout: options.QueryTimeout}).timeout())
+	defer cancel()
 	path := options.Path
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -78,8 +92,17 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	}); err != nil {
 		return nil, err
 	}
+	s := &Store{db: db, queryTimeout: options.QueryTimeout}
+	// External readers can temporarily prevent truncation; retry in maintenance.
+	if err := s.checkpoint(ctx); err != nil {
+		log.Printf("[store] startup WAL checkpoint: %v", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.startMaintenance(ctx, options)
 	ready = true
-	return &Store{db: db, queryTimeout: options.QueryTimeout}, nil
+	return s, nil
 }
 
 // ensureColumn adds a column to an existing table when it is missing. SQLite
@@ -112,7 +135,17 @@ func ensureColumn(ctx context.Context, db *sql.Tx, table, column, decl string) e
 	return err
 }
 
-func (s *Store) Close(ctx context.Context) error { return s.db.Close() }
+func (s *Store) Close(ctx context.Context) error {
+	if s.tx != nil {
+		return errors.New("cannot close a transaction-scoped store")
+	}
+	if s.maintenance == nil {
+		return s.db.Close()
+	}
+	state := s.maintenance
+	state.closeOnce.Do(func() { state.cancel(); <-state.done; state.closeErr = s.db.Close() })
+	return state.closeErr
+}
 
 func init() {
 	store.Register("sqlite", func(ctx context.Context, options store.Options) (store.Store, error) { return Open(ctx, options) })
