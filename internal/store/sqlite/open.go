@@ -16,10 +16,11 @@ import (
 )
 
 type Store struct {
-	db           *sql.DB
-	tx           *sql.Tx
-	queryTimeout time.Duration
-	maintenance  *maintenance
+	db              *sql.DB
+	tx              *sql.Tx
+	queryTimeout    time.Duration
+	maintenance     *maintenance
+	passwordTempDir string
 }
 
 type Options = store.Options
@@ -105,6 +106,22 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	if err := s.ensureOwner(ctx); err != nil {
 		return nil, err
 	}
+	passwordDir := filepath.Dir(path)
+	if path == ":memory:" {
+		passwordDir, err = os.MkdirTemp("", "relayhub-auth-*")
+		if err != nil {
+			return nil, err
+		}
+		s.passwordTempDir = passwordDir
+		defer func() {
+			if !ready {
+				_ = os.RemoveAll(passwordDir)
+			}
+		}()
+	}
+	if err := s.initializeOwnerPassword(ctx, passwordDir); err != nil {
+		return nil, err
+	}
 	// External readers can temporarily prevent truncation; retry in maintenance.
 	if err := s.checkpoint(ctx); err != nil {
 		log.Printf("[store] startup WAL checkpoint: %v", err)
@@ -150,6 +167,9 @@ func ensureColumn(ctx context.Context, db *sql.Tx, table, column, decl string) e
 func (s *Store) Close(ctx context.Context) error {
 	if s.tx != nil {
 		return errors.New("cannot close a transaction-scoped store")
+	}
+	if s.passwordTempDir != "" {
+		defer os.RemoveAll(s.passwordTempDir)
 	}
 	if s.maintenance == nil {
 		return s.db.Close()

@@ -15,6 +15,10 @@ import (
 // WithTx callbacks use the supplied Store and must not retain it or use it
 // concurrently. Nested transactions must not commit their parent.
 type Store interface {
+	CreateAuthSession(ctx context.Context, id string, userID int64, createdAt, expiresAt, userAgent, ip string) error
+	GetAuthSession(ctx context.Context, id string) (int64, error)
+	DeleteAuthSession(ctx context.Context, id string) error
+	PruneAuthSessions(ctx context.Context, before string) error
 	CreateUser(ctx context.Context, username, passwordHash, role string) (int64, error)
 	GetUserByUsername(ctx context.Context, username string) (*model.User, error)
 	GetUser(ctx context.Context, id int64) (*model.User, error)

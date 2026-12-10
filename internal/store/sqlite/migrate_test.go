@@ -12,7 +12,7 @@ import (
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name <> 'users' ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions') ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 3 {
+	if cipher != "v1:unchanged" || count != 1 || version != 4 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 }

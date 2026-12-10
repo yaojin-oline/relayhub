@@ -231,3 +231,14 @@ CREATE INDEX IF NOT EXISTS idx_user_notify_binding_user ON user_notify_binding(u
 CREATE INDEX IF NOT EXISTS idx_notify_challenge_user ON notify_challenge(user_id, channel, expires_at);
 CREATE INDEX IF NOT EXISTS idx_notify_attempt_limit_user ON notify_attempt_limit(user_id, actor);
 CREATE INDEX IF NOT EXISTS idx_notify_qq_reply_user ON notify_qq_reply(user_id, address, group_id);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires_at);

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"relayhub/internal/store"
 )
 
@@ -28,8 +29,11 @@ func TestUsers(t *testing.T) {
 		t.Fatalf("initial users: count=%d err=%v", count, err)
 	}
 	owner, err := st.GetUser(ctx, 1)
-	if err != nil || owner == nil || owner.Role != "owner" || owner.Username != "admin" || owner.PasswordHash != "!" {
+	if err != nil || owner == nil || owner.Role != "owner" || owner.Username != "admin" || !strings.HasPrefix(owner.PasswordHash, "$2") {
 		t.Fatalf("initial owner: %+v err=%v", owner, err)
+	}
+	if _, err := bcrypt.Cost([]byte(owner.PasswordHash)); err != nil {
+		t.Fatalf("invalid owner hash: %v", err)
 	}
 	if _, err := time.Parse(time.RFC3339, owner.CreatedAt); err != nil {
 		t.Fatalf("invalid creation time: %v", err)

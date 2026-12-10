@@ -138,6 +138,7 @@ type LogEntry struct {
 
 type Settings struct {
 	NotificationSettings
+	MultiUserEnabled bool `json:"multi_user_enabled"`
 
 	CFImpersonate              string   `json:"cf_impersonate"`
 	Proxy                      string   `json:"proxy"`

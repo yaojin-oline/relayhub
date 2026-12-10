@@ -36,9 +36,11 @@ type Server struct {
 	telemetry *telemetry.Reporter
 	version   string
 
-	updateMu   sync.Mutex
-	updateAt   time.Time
-	updateBody []byte
+	updateMu      sync.Mutex
+	updateAt      time.Time
+	updateBody    []byte
+	loginMu       sync.Mutex
+	loginFailures map[string]loginFailure
 }
 
 type envelope struct {
@@ -51,7 +53,7 @@ func New(mgr *service.Manager, dataDir string) *Server {
 	s := &Server{mgr: mgr, dataDir: dataDir}
 	mux := http.NewServeMux()
 	s.routes(mux)
-	s.handler = s.withCommon(mux)
+	s.handler = s.withCommon(s.authGuard(mux))
 	return s
 }
 
@@ -87,7 +89,7 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 				defer gzw.finish()
 				w = gzw
 			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.URL.Path != "/api/tools/cfsolve/download" {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.URL.Path != "/api/tools/cfsolve/download" && r.URL.Path != "/api/auth/logout" {
 				if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
 					writeError(w, http.StatusUnsupportedMediaType, "Content-Type 必须为 application/json")
 					return
@@ -99,6 +101,10 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 }
 
 func (s *Server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	mux.HandleFunc("POST /api/settings/multi-user", s.handleMultiUserToggle)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/update/latest", s.handleUpdateLatest)
@@ -688,6 +694,9 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := input.Settings
+	if s.mgr.Settings().MultiUserEnabled && !settings.MultiUserEnabled && !s.requireSession(w, r) {
+		return
+	}
 	settings.NormalizeNotifications()
 	settings.CaptchaProvider = strings.ToLower(strings.TrimSpace(settings.CaptchaProvider))
 	settings.CaptchaBaseURL = strings.TrimSpace(settings.CaptchaBaseURL)

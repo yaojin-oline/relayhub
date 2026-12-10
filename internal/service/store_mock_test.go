@@ -20,6 +20,19 @@ type memoryStore struct {
 
 var _ store.Store = (*memoryStore)(nil)
 
+func (m *memoryStore) CreateAuthSession(context.Context, string, int64, string, string, string, string) error {
+	panic("unexpected mock call: CreateAuthSession")
+}
+func (m *memoryStore) GetAuthSession(context.Context, string) (int64, error) {
+	panic("unexpected mock call: GetAuthSession")
+}
+func (m *memoryStore) DeleteAuthSession(context.Context, string) error {
+	panic("unexpected mock call: DeleteAuthSession")
+}
+func (m *memoryStore) PruneAuthSessions(context.Context, string) error {
+	panic("unexpected mock call: PruneAuthSessions")
+}
+
 func (m *memoryStore) CreateUser(context.Context, string, string, string) (int64, error) {
 	panic("unexpected mock call: CreateUser")
 }
