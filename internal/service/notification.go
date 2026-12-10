@@ -262,7 +262,11 @@ func (n *notificationService) dispatch(ctx context.Context) {
 			seconds = s.QQBotTimeoutSeconds
 		}
 		sendCtx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-		err = notifier.Send(sendCtx, NotifyMessage{Delivery: d})
+		notifyMsg := NotifyMessage{Delivery: d}
+		if d.Channel == "email" {
+			notifyMsg.HTML = renderNotificationHTML(d.Notification.Event)
+		}
+		err = notifier.Send(sendCtx, notifyMsg)
 		cancel()
 		if errors.Is(err, store.ErrQQReplyUnavailable) {
 			n.finish(ctx, d, "pending", "waiting_passive_reply", d.Attempts, n.now().Add(30*time.Second))
@@ -335,7 +339,7 @@ func (m *Manager) CreateNotifyBinding(ctx context.Context, channel, address stri
 		result.Code = code
 		return result, nil
 	}
-	msg := NotifyMessage{Delivery: store.NotifyDelivery{Channel: "email", Address: address}, Subject: "RelayHub 邮箱绑定验证", Text: fmt.Sprintf("邮箱验证码：%s\n有效期 10 分钟。请在后台调用邮箱验证接口提交验证码。\n如非本人操作请忽略。", code)}
+	msg := NotifyMessage{Delivery: store.NotifyDelivery{Channel: "email", Address: address}, Subject: "联枢 · RelayHub 邮箱绑定验证", Text: fmt.Sprintf("邮箱验证码：%s\n有效期 10 分钟。请在设置 -> 通知推送页面输入验证码完成绑定。\n如非本人操作请忽略。", code), HTML: renderVerifyEmailHTML(code)}
 	notifier := m.notifications.makeNotifier("email", s)
 	// Verification uses the same deadline and SMTP implementation; business
 	// notifications remain gated on verified_at. No code is returned via API.

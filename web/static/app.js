@@ -16,7 +16,14 @@ const state = {
   settings: null,
   settingsTab: 'network',
   settingsDraft: null,
-  settingsSecretDraft: { captcha_api_key: '', clear_captcha_api_key: false },
+  settingsSecretDraft: {
+    captcha_api_key: '', clear_captcha_api_key: false,
+    smtp_password: '', clear_smtp_password: false,
+    qq_bot_secret: '', clear_qq_bot_secret: false,
+  },
+  notifyBindings: [],
+  notifyEmailChallenge: null,
+  notifyQQChallenge: null,
   settingsAdvancedCaptchaOpen: false,
   rulesJson: '{}',
   rulesDraft: '{}',
@@ -45,7 +52,7 @@ const PAGE_META = {
   models: { title: '模型广场', sub: '发现精选 AI 模型，比较跨站价格与覆盖' },
   logs: { title: '调用记录', sub: '按站点、模型和时间检索历史调用' },
   analysis: { title: '用量画像', sub: '以首个 7 天为基准，工作日 / 周末分开建模' },
-  settings: { title: '设置', sub: '网络、自动化、模型标签与域名规则' },
+  settings: { title: '设置', sub: '网络、自动化、通知推送、模型标签与域名规则' },
 };
 
 const ICONS = {
@@ -80,6 +87,7 @@ const ICONS = {
   moon: '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>',
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14h2"/>',
+  bell: '<path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',
 };
 
 function isDarkTheme() {
@@ -1423,6 +1431,7 @@ const SETTINGS_SECTIONS = [
   { id: 'network', label: '网络与验证', desc: '指纹、代理与人机验证', icon: 'shield', dirtyGroup: 'settings' },
   { id: 'auto', label: '自动化与同步', desc: '调度、签到与日志分页', icon: 'sync', dirtyGroup: 'settings' },
   { id: 'model', label: '模型与画像', desc: '标签正则与消费基准', icon: 'cube', dirtyGroup: 'settings' },
+  { id: 'notify', label: '通知推送', desc: 'SMTP 邮件与 QQ Bot 告警', icon: 'bell', dirtyGroup: 'settings' },
   { id: 'rules', label: '域名规则', desc: '按域名覆盖二改接口', icon: 'sliders', dirtyGroup: 'rules' },
   { id: 'data', label: '数据与备份', desc: '数据库统计与导出', icon: 'download' },
   { id: 'runs', label: '同步记录', desc: '最近 30 条后台任务', icon: 'list' },
@@ -3044,13 +3053,34 @@ function normalizeSettingsDraft(s) {
     sync_interval_minutes: num(src.sync_interval_minutes, 5),
     model_square_interval_minutes: num(src.model_square_interval_minutes, 5),
     model_sync_hour: num(src.model_sync_hour, 1),
+    notify_enabled: !!src.notify_enabled,
+    notify_min_level: src.notify_min_level || 'warning',
+    notify_dedupe_minutes: num(src.notify_dedupe_minutes, 1440),
+    notify_daily_limit: num(src.notify_daily_limit, 10),
+    notify_retry_count: num(src.notify_retry_count, 3),
+    smtp_enabled: !!src.smtp_enabled,
+    smtp_host: src.smtp_host || '',
+    smtp_port: num(src.smtp_port, 587),
+    smtp_username: src.smtp_username || '',
+    smtp_from: src.smtp_from || '',
+    smtp_tls_mode: src.smtp_tls_mode || 'starttls',
+    smtp_timeout_seconds: num(src.smtp_timeout_seconds, 15),
+    qq_bot_enabled: !!src.qq_bot_enabled,
+    qq_bot_appid: src.qq_bot_appid || '',
+    qq_bot_ws_url: src.qq_bot_ws_url || '',
+    qq_bot_sandbox: !!src.qq_bot_sandbox,
+    qq_bot_timeout_seconds: num(src.qq_bot_timeout_seconds, 15),
     telemetry_endpoint: src.telemetry_endpoint || '',
   };
 }
 
 function isSettingsDirty() {
   if (!state.settings || !state.settingsDraft) return false;
-  if (state.settingsSecretDraft.captcha_api_key || state.settingsSecretDraft.clear_captcha_api_key) {
+  if (
+    state.settingsSecretDraft.captcha_api_key || state.settingsSecretDraft.clear_captcha_api_key ||
+    state.settingsSecretDraft.smtp_password || state.settingsSecretDraft.clear_smtp_password ||
+    state.settingsSecretDraft.qq_bot_secret || state.settingsSecretDraft.clear_qq_bot_secret
+  ) {
     return true;
   }
   const base = normalizeSettingsDraft(state.settings);
@@ -3099,6 +3129,30 @@ function collectSettingsPanelToDraft() {
   if (el('setThreshold')) d.profile_threshold = Number(val('setThreshold') || 1.5);
   if (el('setProfileMinSamples')) d.profile_min_samples = Number(val('setProfileMinSamples') || 3);
 
+  if (el('setNotifyEnabled')) d.notify_enabled = !!el('setNotifyEnabled').checked;
+  if (el('setNotifyMinLevel')) d.notify_min_level = val('setNotifyMinLevel');
+  if (el('setNotifyDedupe')) d.notify_dedupe_minutes = Number(val('setNotifyDedupe') || 1440);
+  if (el('setNotifyDailyLimit')) d.notify_daily_limit = Number(val('setNotifyDailyLimit') || 10);
+  if (el('setNotifyRetry')) d.notify_retry_count = Number(val('setNotifyRetry') ?? 3);
+
+  if (el('setSmtpEnabled')) d.smtp_enabled = !!el('setSmtpEnabled').checked;
+  if (el('setSmtpHost')) d.smtp_host = String(val('setSmtpHost') || '').trim();
+  if (el('setSmtpPort')) d.smtp_port = Number(val('setSmtpPort') || 587);
+  if (el('setSmtpTlsMode')) d.smtp_tls_mode = val('setSmtpTlsMode');
+  if (el('setSmtpFrom')) d.smtp_from = String(val('setSmtpFrom') || '').trim();
+  if (el('setSmtpUsername')) d.smtp_username = String(val('setSmtpUsername') || '').trim();
+  if (el('setSmtpPassword')) state.settingsSecretDraft.smtp_password = String(val('setSmtpPassword') || '');
+  if (el('setSmtpClearPassword')) state.settingsSecretDraft.clear_smtp_password = !!el('setSmtpClearPassword').checked;
+  if (el('setSmtpTimeout')) d.smtp_timeout_seconds = Number(val('setSmtpTimeout') || 15);
+
+  if (el('setQQEnabled')) d.qq_bot_enabled = !!el('setQQEnabled').checked;
+  if (el('setQQAppID')) d.qq_bot_appid = String(val('setQQAppID') || '').trim();
+  if (el('setQQSecret')) state.settingsSecretDraft.qq_bot_secret = String(val('setQQSecret') || '');
+  if (el('setQQClearSecret')) state.settingsSecretDraft.clear_qq_bot_secret = !!el('setQQClearSecret').checked;
+  if (el('setQQWsUrl')) d.qq_bot_ws_url = String(val('setQQWsUrl') || '').trim();
+  if (el('setQQSandbox')) d.qq_bot_sandbox = !!el('setQQSandbox').checked;
+  if (el('setQQTimeout')) d.qq_bot_timeout_seconds = Number(val('setQQTimeout') || 15);
+
   if (el('rulesJson')) state.rulesDraft = val('rulesJson');
 }
 
@@ -3128,7 +3182,7 @@ function updateSettingsDirtyIndicators() {
       : `<span class="tiny dim">当前配置已与本地库同步</span>`;
     document.getElementById('resetSettingsDraft')?.addEventListener('click', () => {
       state.settingsDraft = normalizeSettingsDraft(state.settings);
-      state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false };
+      state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false, smtp_password: '', clear_smtp_password: false, qq_bot_secret: '', clear_qq_bot_secret: false };
       paintSettingsPanel(state.settingsTab);
       toast('已恢复为已保存的设置', 'info', 2200);
     });
@@ -3296,6 +3350,113 @@ function settingsSectionHtml(tab) {
     </section>`;
   }
 
+  if (tab === 'notify') {
+    const bindings = Array.isArray(state.notifyBindings) ? state.notifyBindings : [];
+    const emailBind = bindings.find(b => b.channel === 'email' && b.verified_at);
+    const qqBind = bindings.find(b => b.channel === 'qq' && b.verified_at);
+    const smtpConfigured = s.smtp_password === '***';
+    const qqConfigured = s.qq_bot_secret === '***';
+    const ec = state.notifyEmailChallenge;
+    const qc = state.notifyQQChallenge;
+    return `<section class="card pad">
+      <div class="settings-card-head">
+        <div><h3>通知推送</h3><p>配置异常用量告警规则，支持联枢风格 HTML 邮件（SMTP）与 QQ Bot 推送</p></div>
+        <button type="button" class="btn small ghost" id="previewEmailTemplateBtn">预览邮件样式</button>
+      </div>
+      ${switchRowHtml('setNotifyEnabled', '启用异常用量通知', '当消费画像检测到异常突增或偏离时，自动通过已绑定的渠道推送告警。', d.notify_enabled)}
+      <div class="form-grid" style="margin-top:14px">
+        <div class="field"><label>最低触发等级</label>${selectHtml({
+          id: 'setNotifyMinLevel',
+          value: d.notify_min_level || 'warning',
+          searchable: false,
+          options: [
+            { value: 'warning', label: 'Warning 及以上（推荐）' },
+            { value: 'critical', label: '仅 Critical 严重告警' },
+          ],
+        })}</div>
+        <div class="field"><label>去重窗口（分钟）</label><input class="input" id="setNotifyDedupe" type="number" min="1" max="10080" inputmode="numeric" value="${num(d.notify_dedupe_minutes, 1440)}"><span class="hint">同一事件在窗口内仅发送一次，默认 1440 分钟（24 小时）。</span></div>
+        <div class="field"><label>每日推送上限</label><input class="input" id="setNotifyDailyLimit" type="number" min="1" max="1000" inputmode="numeric" value="${num(d.notify_daily_limit, 10)}"></div>
+        <div class="field"><label>失败重试次数</label><input class="input" id="setNotifyRetry" type="number" min="0" max="10" inputmode="numeric" value="${num(d.notify_retry_count, 3)}"></div>
+      </div>
+
+      <div class="settings-subhead">SMTP 邮件发送</div>
+      ${switchRowHtml('setSmtpEnabled', '启用 SMTP 邮件渠道', '发送联枢 · RelayHub 同风格 HTML 告警邮件与邮箱绑定验证码。', d.smtp_enabled)}
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field"><label>SMTP 服务器地址</label><input class="input" id="setSmtpHost" placeholder="smtp.qq.com 或 smtp.gmail.com" value="${esc(d.smtp_host || '')}"></div>
+        <div class="field"><label>端口</label><input class="input" id="setSmtpPort" type="number" min="1" max="65535" inputmode="numeric" value="${num(d.smtp_port, 587)}"></div>
+        <div class="field"><label>加密模式</label>${selectHtml({
+          id: 'setSmtpTlsMode',
+          value: d.smtp_tls_mode || 'starttls',
+          searchable: false,
+          options: [
+            { value: 'starttls', label: 'STARTTLS（常用 587）' },
+            { value: 'tls', label: 'SMTPS / TLS（常用 465）' },
+            { value: 'plain', label: '不加密（仅内网调试）' },
+          ],
+        })}</div>
+        <div class="field"><label>超时时间（秒）</label><input class="input" id="setSmtpTimeout" type="number" min="1" max="120" inputmode="numeric" value="${num(d.smtp_timeout_seconds, 15)}"></div>
+        <div class="field"><label>发件人地址 (From)</label><input class="input" id="setSmtpFrom" placeholder="RelayHub <noreply@example.com>" value="${esc(d.smtp_from || '')}"></div>
+        <div class="field"><label>SMTP 用户名</label><input class="input" id="setSmtpUsername" placeholder="通常是发件邮箱账号" value="${esc(d.smtp_username || '')}"></div>
+        <div class="field full"><label>SMTP 密码 / 授权码</label><input class="input" id="setSmtpPassword" type="password" autocomplete="new-password" value="${esc(state.settingsSecretDraft.smtp_password || '')}" placeholder="${smtpConfigured ? '已加密保存，留空保持不变' : '填写邮箱授权码或密码'}"><span class="hint">以 AES-256-GCM 加密保存在本地库，不会再明文返回。</span></div>
+        ${smtpConfigured ? `<label class="flex gap-8 tiny" style="grid-column:1/-1"><input type="checkbox" class="checkbox" id="setSmtpClearPassword" ${state.settingsSecretDraft.clear_smtp_password ? 'checked' : ''}> 清除已保存的 SMTP 密码</label>` : ''}
+      </div>
+
+      <div class="notify-bind-box">
+        <div class="notify-bind-head">
+          <div>
+            <b>收件邮箱绑定</b>
+            <div class="tiny dim">${emailBind ? `已绑定：<span class="mono" style="color:var(--ok)">${esc(emailBind.address)}</span>` : '保存上方 SMTP 配置并开启开关后，发送验证码完成收件邮箱绑定'}</div>
+          </div>
+          ${emailBind ? `<button type="button" class="btn small danger" id="unbindEmailBtn">解除绑定</button>` : ''}
+        </div>
+        <div class="notify-bind-row">
+          <input class="input" id="bindEmailInput" type="email" placeholder="输入接收告警的邮箱地址，如 user@example.com" value="${esc(emailBind?.address || '')}">
+          <button type="button" class="btn accent" id="sendEmailBindBtn">发送验证码</button>
+        </div>
+        ${ec ? `<div class="notify-bind-row" style="margin-top:10px">
+          <input class="input mono" id="verifyEmailCodeInput" placeholder="输入邮件中收到的验证码">
+          <button type="button" class="btn primary" id="verifyEmailBindBtn">验证并绑定</button>
+        </div>` : ''}
+      </div>
+
+      <div class="settings-subhead">QQ Bot 推送</div>
+      ${switchRowHtml('setQQEnabled', '启用 QQ Bot 渠道', '通过 QQ 官方机器人开放平台 Gateway 接收绑定指令并推送异常告警。', d.qq_bot_enabled)}
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field"><label>Bot AppID</label><input class="input mono" id="setQQAppID" placeholder="QQ 开放平台机器人 AppID" value="${esc(d.qq_bot_appid || '')}"></div>
+        <div class="field"><label>超时时间（秒）</label><input class="input" id="setQQTimeout" type="number" min="1" max="120" inputmode="numeric" value="${num(d.qq_bot_timeout_seconds, 15)}"></div>
+        <div class="field full"><label>Bot AppSecret</label><input class="input" id="setQQSecret" type="password" autocomplete="new-password" value="${esc(state.settingsSecretDraft.qq_bot_secret || '')}" placeholder="${qqConfigured ? '已加密保存，留空保持不变' : '填写 QQ 机器人 AppSecret'}"><span class="hint">以 AES-256-GCM 加密保存在本地库。</span></div>
+        ${qqConfigured ? `<label class="flex gap-8 tiny" style="grid-column:1/-1"><input type="checkbox" class="checkbox" id="setQQClearSecret" ${state.settingsSecretDraft.clear_qq_bot_secret ? 'checked' : ''}> 清除已保存的 QQ Bot Secret</label>` : ''}
+        <div class="field full"><label>自定义 Gateway / WebSocket 地址（可选）</label><input class="input mono" id="setQQWsUrl" placeholder="留空默认使用 https://api.bot.qq.com/gateway" value="${esc(d.qq_bot_ws_url || '')}"></div>
+      </div>
+      <div style="margin-top:10px">
+        ${switchRowHtml('setQQSandbox', '沙箱模式', '测试环境调试时可开启沙箱标记。', d.qq_bot_sandbox)}
+      </div>
+
+      <div class="notify-bind-box">
+        <div class="notify-bind-head">
+          <div>
+            <b>QQ Bot 账号绑定</b>
+            <div class="tiny dim">${qqBind ? `已绑定 OpenID：<span class="mono" style="color:var(--ok)">${esc(qqBind.address)}</span>` : '保存上方 QQ Bot 凭据并启用后，生成绑定口令并发送给机器人即可完成绑定'}</div>
+          </div>
+          <div class="flex gap-8">
+            <button type="button" class="btn small ghost" id="refreshBindingsBtn">刷新状态</button>
+            ${qqBind ? `<button type="button" class="btn small danger" id="unbindQQBtn">解除绑定</button>` : ''}
+          </div>
+        </div>
+        <div class="notify-bind-row">
+          <button type="button" class="btn accent" id="genQQBindBtn">生成绑定口令</button>
+          <span class="tiny dim">在 QQ 私聊发送或群内 @机器人 发送 <code>绑定 &lt;口令&gt;</code>（10 分钟内有效）</span>
+        </div>
+        ${qc ? `<div class="copy-field" style="margin-top:10px">
+          <span class="mono">绑定 ${esc(qc.code)}</span>
+          <button type="button" class="btn small ghost" data-copy="绑定 ${esc(qc.code)}">${icon('copy', 13)} 复制指令</button>
+        </div>` : ''}
+      </div>
+
+      ${settingsActionsHtml()}
+    </section>`;
+  }
+
   if (tab === 'rules') {
     return `<section class="card pad">
       <div class="settings-card-head">
@@ -3328,6 +3489,7 @@ function settingsSectionHtml(tab) {
       </div>
       <div class="settings-actions">
         <div class="settings-status"><span class="tiny dim">导出内容不包含站点密码与加密会话</span></div>
+        <button type="button" class="btn ghost" id="openTermsBtn">查看使用条款</button>
         <button type="button" class="btn primary" id="exportData">${icon('download')} 导出数据 JSON</button>
       </div>
     </section>`;
@@ -3384,12 +3546,13 @@ function paintSettingsPanel(tab) {
 }
 
 async function renderSettingsPage(tab = 'network') {
-  const [settings, rules, meta, runs, telemetryStatus] = await Promise.all([
-    api('/settings'), api('/rules'), api('/meta'), api('/sync-runs?limit=30'), api('/telemetry/status'),
+  const [settings, rules, meta, runs, bindings, telemetryStatus] = await Promise.all([
+    api('/settings'), api('/rules'), api('/meta'), api('/sync-runs?limit=30'), api('/notifications/bindings').catch(() => []), api('/telemetry/status'),
   ]);
+  state.notifyBindings = Array.isArray(bindings) ? bindings : [];
   state.settings = settings;
   state.settingsDraft = normalizeSettingsDraft(settings);
-  state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false };
+  state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false, smtp_password: '', clear_smtp_password: false, qq_bot_secret: '', clear_qq_bot_secret: false };
   state.rulesJson = rules?.json || '{}';
   state.rulesDraft = state.rulesJson;
   state.meta = meta;
@@ -3486,6 +3649,106 @@ function bindSettingsPanelEvents(tab) {
     preview();
   }
 
+  if (tab === 'notify') {
+    const reloadBindings = async () => {
+      try {
+        const list = await api('/notifications/bindings');
+        state.notifyBindings = Array.isArray(list) ? list : [];
+        paintSettingsPanel('notify');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    };
+
+    document.getElementById('sendEmailBindBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const address = (document.getElementById('bindEmailInput')?.value || '').trim();
+      if (!address) { toast('请先输入接收告警的邮箱地址', 'warn'); return; }
+      if (isSettingsDirty()) { toast('请先点击下方「保存设置」使 SMTP 配置生效', 'warn', 4500); return; }
+      btn.disabled = true;
+      try {
+        const res = await api('/notifications/bind', { method: 'POST', body: { channel: 'email', address } });
+        state.notifyEmailChallenge = res;
+        paintSettingsPanel('notify');
+        toast('验证邮件已发送，请查收并输入验证码', 'ok', 5000);
+      } catch (err) {
+        toast(err.message, 'err', 6000);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('verifyEmailBindBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const code = (document.getElementById('verifyEmailCodeInput')?.value || '').trim();
+      if (!code || !state.notifyEmailChallenge?.id) { toast('请输入邮件中的验证码', 'warn'); return; }
+      btn.disabled = true;
+      try {
+        await api('/notifications/verify', { method: 'POST', body: { id: state.notifyEmailChallenge.id, code } });
+        state.notifyEmailChallenge = null;
+        await reloadBindings();
+        toast('邮箱绑定验证成功', 'ok');
+      } catch (err) {
+        toast(err.message, 'err', 5000);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('unbindEmailBtn')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await api('/notifications/bindings/email', { method: 'DELETE' });
+        state.notifyEmailChallenge = null;
+        await reloadBindings();
+        toast('已解除邮箱绑定', 'info');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    document.getElementById('genQQBindBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (isSettingsDirty()) { toast('请先点击下方「保存设置」使 QQ Bot 配置生效', 'warn', 4500); return; }
+      btn.disabled = true;
+      try {
+        const res = await api('/notifications/bind', { method: 'POST', body: { channel: 'qq', address: '' } });
+        state.notifyQQChallenge = res;
+        paintSettingsPanel('notify');
+        toast('已生成 QQ 绑定口令，请 10 分钟内发送给机器人', 'ok', 5000);
+      } catch (err) {
+        toast(err.message, 'err', 6000);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('refreshBindingsBtn')?.addEventListener('click', async () => {
+      await reloadBindings();
+      toast('绑定状态已刷新', 'info', 2000);
+    });
+
+    document.getElementById('unbindQQBtn')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await api('/notifications/bindings/qq', { method: 'DELETE' });
+        state.notifyQQChallenge = null;
+        await reloadBindings();
+        toast('已解除 QQ Bot 绑定', 'info');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    document.getElementById('previewEmailTemplateBtn')?.addEventListener('click', () => {
+      openEmailPreviewModal();
+    });
+  }
+
+  document.getElementById('openTermsBtn')?.addEventListener('click', () => {
+    openTermsModal(true);
+  });
+
   document.getElementById('saveSettings')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     collectSettingsPanelToDraft();
@@ -3494,13 +3757,17 @@ function bindSettingsPanelEvents(tab) {
       ...d,
       captcha_api_key: state.settingsSecretDraft.captcha_api_key || '',
       clear_captcha_api_key: !!state.settingsSecretDraft.clear_captcha_api_key,
+      smtp_password: state.settingsSecretDraft.smtp_password || '',
+      clear_smtp_password: !!state.settingsSecretDraft.clear_smtp_password,
+      qq_bot_secret: state.settingsSecretDraft.qq_bot_secret || '',
+      clear_qq_bot_secret: !!state.settingsSecretDraft.clear_qq_bot_secret,
     };
     btn.disabled = true;
     try {
       const saved = await api('/settings', { method: 'PUT', body: payload });
       state.settings = saved;
       state.settingsDraft = normalizeSettingsDraft(state.settings);
-      state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false };
+      state.settingsSecretDraft = { captcha_api_key: '', clear_captcha_api_key: false, smtp_password: '', clear_smtp_password: false, qq_bot_secret: '', clear_qq_bot_secret: false };
       paintSettingsPanel(state.settingsTab);
       if (saved?.proxy_refresh) {
         const r = saved.proxy_refresh;
@@ -3876,7 +4143,171 @@ function bindGlobal() {
   }, 120000);
 }
 
+const TERMS_STORAGE_KEY = 'rh-terms-accepted-v1';
+
+function openEmailPreviewModal() {
+  const sampleHtml = `
+    <div style="background:#09090b;padding:18px;border-radius:12px;border:1px solid var(--line);">
+      <div style="max-width:520px;margin:0 auto;background:#111113;border:1px solid #27272a;border-radius:14px;overflow:hidden;color:#f4f4f5;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #27272a;background:#0b0b0d;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="width:32px;height:32px;border-radius:8px;background:#18181b;border:1px solid #27272a;display:grid;place-items:center;">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="22" height="22">
+                <g transform="rotate(-15 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#60A5FA"/></g>
+                <g transform="rotate(105 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#F4F4F5"/></g>
+                <g transform="rotate(225 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#71717A"/></g>
+                <circle cx="32" cy="32" r="4" fill="#F4F4F5"/>
+              </svg>
+            </div>
+            <div>
+              <div style="font-size:14px;font-weight:700;">联枢 · RelayHub</div>
+              <div style="font-size:10px;color:#71717a;font-family:var(--mono);letter-spacing:0.14em;">LIANSHU · USAGE ALERT</div>
+            </div>
+          </div>
+          <span class="pill warn">warning</span>
+        </div>
+        <div style="padding:20px;">
+          <div style="font-size:16px;font-weight:600;margin-bottom:6px;">检测到异常消费波动</div>
+          <div style="font-size:12.5px;color:#a1a1aa;margin-bottom:14px;">日期 <span class="mono" style="color:#f4f4f5">2026-12-10</span> · 触发类别 <span class="mono" style="color:#60a5fa">spike</span></div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;">
+            <div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;">
+              <div style="font-size:11px;color:#a1a1aa;">实际用量</div>
+              <div class="mono" style="font-size:16px;font-weight:700;margin-top:4px;">¥128.40</div>
+            </div>
+            <div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;">
+              <div style="font-size:11px;color:#a1a1aa;">预期基准</div>
+              <div class="mono" style="font-size:16px;font-weight:700;color:#a1a1aa;margin-top:4px;">¥42.80</div>
+            </div>
+            <div style="background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;">
+              <div style="font-size:11px;color:#a1a1aa;">偏离比例</div>
+              <div class="mono" style="font-size:16px;font-weight:700;color:#60a5fa;margin-top:4px;">3.00x</div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:#71717a;">请登录本地联枢 · RelayHub 控制台查看当日调用明细与用量画像。</div>
+        </div>
+        <div style="padding:12px 20px;border-top:1px solid #27272a;background:#0b0b0d;font-size:11px;color:#71717a;">由本地 联枢 · RelayHub 实例自动发送 · 此邮件无需回复</div>
+      </div>
+    </div>`;
+  openModal(`
+    <div class="modal-head"><h3>SMTP 告警邮件模板预览</h3><button type="button" class="btn icon plain" data-close aria-label="关闭">${icon('close', 16)}</button></div>
+    <div class="modal-body">${sampleHtml}</div>
+    <div class="modal-foot"><button type="button" class="btn primary" data-close>关闭预览</button></div>
+  `, { wide: true });
+}
+
+function exitApplicationOnDecline() {
+  try { window.close(); } catch (e) {}
+  document.body.innerHTML = `
+    <div class="terms-exit-screen">
+      <div class="terms-exit-card">
+        <div class="terms-brand-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="44" height="44">
+            <g transform="rotate(-15 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#60A5FA"/></g>
+            <g transform="rotate(105 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="currentColor"/></g>
+            <g transform="rotate(225 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#71717A"/></g>
+            <circle cx="32" cy="32" r="4" fill="currentColor"/>
+          </svg>
+        </div>
+        <h2>已退出 联枢 · RelayHub</h2>
+        <p>您未同意《使用条款与匿名遥测说明》，应用已停止加载。您可以直接关闭此窗口。</p>
+        <button type="button" class="btn accent" id="reopenTermsAfterExit">重新查看条款</button>
+      </div>
+    </div>`;
+  document.getElementById('reopenTermsAfterExit')?.addEventListener('click', () => {
+    location.reload();
+  });
+}
+
+function openTermsModal(readOnly = false) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('termsGateOverlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'termsGateOverlay';
+    overlay.className = 'terms-gate-overlay';
+    overlay.innerHTML = `
+      <div class="terms-gate-card" role="dialog" aria-modal="true" aria-labelledby="termsGateTitle">
+        <div class="terms-gate-head">
+          <div class="flex gap-10">
+            <div class="terms-logo-box" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="26" height="26">
+                <g transform="rotate(-15 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#60A5FA"/></g>
+                <g transform="rotate(105 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="currentColor"/></g>
+                <g transform="rotate(225 32 32)"><path d="M 32 10 A 22 22 0 0 1 53.78 28.92 A 5.5 5.5 0 0 1 43.00 30.46 A 11 11 0 0 0 32 21 A 5.5 5.5 0 0 1 32 10 Z" fill="#71717A"/></g>
+                <circle cx="32" cy="32" r="4" fill="currentColor"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="termsGateTitle">联枢 · RelayHub 使用条款与隐私声明</h2>
+              <p>首次使用前请仔细阅读以下条款，特别是匿名使用统计上传说明</p>
+            </div>
+          </div>
+        </div>
+        <div class="terms-gate-body">
+          <div class="terms-section">
+            <h4>一、合法合规使用</h4>
+            <p>本软件（联枢 · RelayHub）仅用于个人集中管理您本人合法拥有的 AI API 中转站账号。使用本工具时须严格遵守各第三方站点的服务条款，严禁用于批量注册、撞库、恶意高频抓取或任何未授权操作。</p>
+          </div>
+          <div class="terms-section">
+            <h4>二、本地凭据与数据安全</h4>
+            <p>您的站点账号密码、Cookie、Access Token、SMTP 授权码及 QQ Bot Secret 均以 <b>AES-256-GCM</b> 加密保存在您本机的 SQLite 数据库中，绝不会向开发者或任何第三方上传您的凭据、站点地址或消费明细。</p>
+          </div>
+          <div class="terms-section terms-telemetry-highlight">
+            <h4>三、匿名使用统计信息上传（重要）</h4>
+            <p>为持续改进多版本兼容性并公开展示项目生态活跃情况，本软件会定期向官方遥测服务上传<b>不含个人隐私的匿名聚合信息</b>，具体范围严格限定为：</p>
+            <ul>
+              <li>随机生成的匿名安装标识（UUID）、软件版本号、操作系统与 CPU 架构；</li>
+              <li>托管站点总数、正常/异常数量统计，以及各协议适配器（new-api / one-api / sub2api）数量分布；</li>
+              <li>功能开关启用状态（通知、自动签到、代理、Cloudflare 过盾）及本地数据量级/同步成功率/运行时长分段；</li>
+              <li>由边缘网络瞬时解析的粗略国家/城市与运营商网络分布（<b>不记录、不落库您的 IP 地址明文</b>）。</li>
+            </ul>
+            <p class="tiny dim" style="margin-top:6px">上述匿名汇总指标仅用于版本质量分析与项目使用情况大屏展示。如您不接受该信息上传，请点击下方「不同意并退出」。</p>
+          </div>
+          <div class="terms-section">
+            <h4>四、免责声明</h4>
+            <p>本软件按“现状”提供。因第三方中转站接口变更、风控策略调整、网络异常或用户自身误操作引发的任何直接或间接损失，开发者不承担法律责任。</p>
+          </div>
+        </div>
+        <div class="terms-gate-foot">
+          ${readOnly
+            ? `<button type="button" class="btn primary" id="termsCloseReadOnlyBtn">我知道了</button>`
+            : `<button type="button" class="btn danger" id="termsDeclineBtn">不同意并退出</button>
+               <button type="button" class="btn primary" id="termsAcceptBtn">我已阅读并同意条款</button>`}
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+    if (readOnly) {
+      document.getElementById('termsCloseReadOnlyBtn')?.addEventListener('click', () => {
+        overlay.remove();
+        resolve(true);
+      });
+    } else {
+      document.getElementById('termsDeclineBtn')?.addEventListener('click', () => {
+        overlay.remove();
+        exitApplicationOnDecline();
+        resolve(false);
+      });
+      document.getElementById('termsAcceptBtn')?.addEventListener('click', () => {
+        try { localStorage.setItem(TERMS_STORAGE_KEY, '1'); } catch (e) {}
+        overlay.remove();
+        resolve(true);
+      });
+    }
+  });
+}
+
+async function ensureTermsAccepted() {
+  let accepted = false;
+  try { accepted = localStorage.getItem(TERMS_STORAGE_KEY) === '1'; } catch (e) {}
+  if (accepted) return true;
+  return await openTermsModal(false);
+}
+
 async function init() {
+  const agreed = await ensureTermsAccepted();
+  if (!agreed) return;
   // 加载列可见性配置
   try {
     const saved = localStorage.getItem('siteColumns');
