@@ -1,0 +1,250 @@
+package sqlite
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"relayhub/internal/model"
+	"sort"
+	"strings"
+	"time"
+)
+
+func NowISO() string {
+	return time.Now().Format(time.RFC3339)
+}
+
+func (s *Store) CreateSite(site *model.Site) (int64, error) {
+	now := NowISO()
+	if site.CreatedAt == "" {
+		site.CreatedAt = now
+	}
+	site.UpdatedAt = now
+	res, err := s.db.Exec(`INSERT INTO sites(
+		name,remark,avatar,base_url,domain,adapter,account,password_enc,currency_rate,
+		quota_per_unit,session_enc,access_token,token_type,use_proxy,status,last_error,checkin_enabled,
+		checked_in_today,last_checkin_date,created_at,updated_at,meta_json)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
+		site.Account, site.PasswordEnc, site.CurrencyRate, site.QuotaPerUnit,
+		site.SessionEnc, site.AccessToken, site.TokenType, boolInt(site.UseProxy), site.Status, site.LastError,
+		boolInt(site.CheckinEnabled), boolInt(site.CheckedInToday), site.LastCheckinDay,
+		site.CreatedAt, site.UpdatedAt, site.MetaJSON)
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	site.ID = id
+	return id, nil
+}
+
+func (s *Store) UpdateSite(site *model.Site) error {
+	site.UpdatedAt = NowISO()
+	_, err := s.db.Exec(`UPDATE sites SET name=?,remark=?,avatar=?,base_url=?,domain=?,
+		adapter=?,account=?,password_enc=?,currency_rate=?,quota_per_unit=?,use_proxy=?,status=?,
+		last_error=?,session_enc=?,access_token=?,token_type=?,last_log_ts=?,
+		updated_at=?,meta_json=? WHERE id=?`,
+		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
+		site.Account, site.PasswordEnc, site.CurrencyRate, site.QuotaPerUnit, boolInt(site.UseProxy),
+		site.Status, site.LastError, site.SessionEnc, site.AccessToken, site.TokenType,
+		site.LastLogTS, site.UpdatedAt, site.MetaJSON, site.ID)
+	return err
+}
+
+// UpdateSitePublicMeta stores branding (name / avatar / quota unit) discovered
+// without any credentials, so a site that was never logged in still shows its
+// real name and icon instead of being dropped.
+func (s *Store) UpdateSitePublicMeta(id int64, name, avatar string, quotaPerUnit float64) error {
+	_, err := s.db.Exec(`UPDATE sites SET
+		name=CASE WHEN ?<>'' THEN ? ELSE name END,
+		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
+		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
+		updated_at=? WHERE id=?`,
+		name, name, avatar, avatar, quotaPerUnit, quotaPerUnit, NowISO(), id)
+	return err
+}
+
+func (s *Store) UpdateSiteAdapter(id int64, adapter string) error {
+	_, err := s.db.Exec(`UPDATE sites SET adapter=?, updated_at=? WHERE id=?`, adapter, NowISO(), id)
+	return err
+}
+
+func (s *Store) UpdateSitePassword(id int64, passwordEnc string) error {
+	_, err := s.db.Exec(`UPDATE sites SET password_enc=?, updated_at=? WHERE id=?`,
+		passwordEnc, NowISO(), id)
+	return err
+}
+
+func (s *Store) SaveSession(id int64, sessionEnc, tokenType string) error {
+	// Access tokens live inside the encrypted session blob. Keep the legacy
+	// access_token column empty instead of storing a plaintext copy.
+	_, err := s.db.Exec(`UPDATE sites SET session_enc=?, access_token='', token_type=?, updated_at=? WHERE id=?`,
+		sessionEnc, tokenType, NowISO(), id)
+	return err
+}
+
+func (s *Store) UpdateSiteAfterLogin(id int64, adapter, name, avatar string, quotaPerUnit float64) error {
+	_, err := s.db.Exec(`UPDATE sites SET adapter=?, name=CASE WHEN ?<>'' THEN ? ELSE name END,
+		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
+		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
+		last_login_at=?, status='active', last_error='', updated_at=? WHERE id=?`,
+		adapter, name, name, avatar, avatar, quotaPerUnit, quotaPerUnit,
+		NowISO(), NowISO(), id)
+	return err
+}
+
+func (s *Store) UpdateSiteSyncState(id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
+	_, err := s.db.Exec(`UPDATE sites SET status=?, last_error=?, checkin_enabled=?,
+		checked_in_today=?, last_checkin_date=?, last_sync_at=?, updated_at=? WHERE id=?`,
+		status, lastError, boolInt(checkinEnabled), boolInt(checkedIn), lastCheckinDay,
+		NowISO(), NowISO(), id)
+	return err
+}
+
+// UpdateSiteLastError leaves account status, log sync watermarks and checkin state intact.
+func (s *Store) UpdateSiteLastError(id int64, lastError string) error {
+	_, err := s.db.Exec(`UPDATE sites SET last_error=?, updated_at=? WHERE id=?`, lastError, NowISO(), id)
+	return err
+}
+
+func (s *Store) GetSite(id int64) (*model.Site, error) {
+	row := s.db.QueryRow(siteSelect+` WHERE id=?`, id)
+	return scanSite(row)
+}
+
+func (s *Store) ListSites() ([]model.Site, error) {
+	rows, err := s.db.Query(siteSelect + ` ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Site
+	for rows.Next() {
+		site, err := scanSite(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *site)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteSite(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM sync_runs WHERE site_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM sites WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+const siteSelect = `SELECT id,name,remark,avatar,base_url,domain,adapter,account,
+	password_enc,currency_rate,quota_per_unit,session_enc,access_token,token_type,
+	use_proxy,status,last_error,checkin_enabled,checked_in_today,last_checkin_date,
+	COALESCE(last_login_at,''),COALESCE(last_sync_at,''),last_log_ts,created_at,updated_at,meta_json
+	FROM sites`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanSite(row rowScanner) (*model.Site, error) {
+	var site model.Site
+	var checkinEnabled, checkedIn, useProxy int
+	err := row.Scan(&site.ID, &site.Name, &site.Remark, &site.Avatar, &site.BaseURL,
+		&site.Domain, &site.Adapter, &site.Account, &site.PasswordEnc, &site.CurrencyRate,
+		&site.QuotaPerUnit, &site.SessionEnc, &site.AccessToken, &site.TokenType,
+		&useProxy, &site.Status, &site.LastError, &checkinEnabled, &checkedIn, &site.LastCheckinDay,
+		&site.LastLoginAt, &site.LastSyncAt, &site.LastLogTS, &site.CreatedAt,
+		&site.UpdatedAt, &site.MetaJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	site.CheckinEnabled = checkinEnabled != 0
+	site.CheckedInToday = checkedIn != 0
+	site.UseProxy = useProxy != 0
+	return &site, nil
+}
+
+func (s *Store) SiteCountByStatus() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT status,COUNT(*) FROM sites GROUP BY status`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var status string
+		var n int
+		if err := rows.Scan(&status, &n); err != nil {
+			return nil, err
+		}
+		out[status] = n
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) BackupSites() ([]map[string]any, error) {
+	sites, err := s.ListSites()
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(sites, func(i, j int) bool { return sites[i].ID < sites[j].ID })
+	out := make([]map[string]any, 0, len(sites))
+	for _, site := range sites {
+		out = append(out, map[string]any{
+			"id": site.ID, "name": site.Name, "remark": site.Remark, "base_url": site.BaseURL,
+			"adapter": site.Adapter, "account": site.Account, "currency_rate": site.CurrencyRate,
+			"status": site.Status, "last_sync_at": site.LastSyncAt,
+		})
+	}
+	return out, nil
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+func DomainOf(baseURL string) string {
+	raw := strings.TrimSpace(baseURL)
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+func (s *Store) DebugCounts() (map[string]int, error) {
+	out := map[string]int{}
+	for _, table := range []string{"sites", "snapshots", "usage_records", "models", "sync_runs"} {
+		var n int
+		if err := s.db.QueryRow(fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&n); err != nil {
+			return nil, err
+		}
+		out[table] = n
+	}
+	return out, nil
+}
