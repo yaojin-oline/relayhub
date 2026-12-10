@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 	"strings"
 	"time"
 )
@@ -58,13 +59,7 @@ func (s *Store) HasSiteModels(ctx context.Context, siteID int64) (bool, error) {
 	return exists != 0, err
 }
 
-type ModelRow struct {
-	model.ModelPrice
-	SiteName     string  `json:"site_name"`
-	SiteAvatar   string  `json:"site_avatar"`
-	SiteDomain   string  `json:"site_domain"`
-	CurrencyRate float64 `json:"currency_rate"`
-}
+type ModelRow = store.ModelRow
 
 func (s *Store) ListModels(ctx context.Context) ([]ModelRow, error) {
 	ctx, cancel := s.operationContext(ctx)
@@ -92,37 +87,9 @@ func (s *Store) ListModels(ctx context.Context) ([]ModelRow, error) {
 	return out, rows.Err()
 }
 
-type ModelPerfRow struct {
-	SiteID               int64
-	SiteAdapter          string
-	Model                string
-	Requests30d          int64
-	CompletionTokens30d  int64
-	CompletionSamples30d int64
-	LastUsedAt           int64
-	LatencySumMs30d      int64
-	LatencySamples30d    int64
-	TpsOutputTokens30d   int64
-	TpsGenMs30d          int64
-	LatencySumMs24h      int64
-	LatencySamples24h    int64
-	TpsOutputTokens24h   int64
-	TpsGenMs24h          int64
-}
+type ModelPerfRow = store.ModelPerfRow
 
-type ModelHourlyPerfRow struct {
-	SiteID          int64
-	SiteAdapter     string
-	Model           string
-	BucketTS        int64
-	Requests        int64
-	LatencySumMs    int64
-	LatencySamples  int64
-	TtftSumMs       int64
-	TtftSamples     int64
-	TpsOutputTokens int64
-	TpsGenMs        int64
-}
+type ModelHourlyPerfRow = store.ModelHourlyPerfRow
 
 type usageTiming struct {
 	LatencyMs int64

@@ -5,6 +5,7 @@ import "context"
 import (
 	"encoding/json"
 	"path/filepath"
+	_ "relayhub/internal/store/sqlite"
 	"testing"
 
 	"relayhub/internal/model"

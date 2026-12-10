@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	_ "relayhub/internal/store/sqlite"
 	"runtime"
 	"strings"
 	"syscall"

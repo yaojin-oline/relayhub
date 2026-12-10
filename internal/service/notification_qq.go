@@ -19,7 +19,7 @@ import (
 
 type qqBotNotifier struct {
 	settings   model.Settings
-	store      *store.Store
+	store      store.Store
 	now        func() time.Time
 	httpClient *http.Client
 }
@@ -121,7 +121,7 @@ func qqAccessToken(ctx context.Context, s model.Settings, client *http.Client) (
 // event msg_id; this loop never emits unsolicited messages.
 type qqBotGateway struct {
 	settings  model.Settings
-	store     *store.Store
+	store     store.Store
 	manager   *Manager
 	sessionID string
 	seq       int

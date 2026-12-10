@@ -5,6 +5,7 @@ import "context"
 import (
 	"fmt"
 	"math"
+	_ "relayhub/internal/store/sqlite"
 	"testing"
 	"time"
 

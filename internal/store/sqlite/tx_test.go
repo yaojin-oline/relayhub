@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 )
 
 func TestWithTxRollbackAndNestedMethods(t *testing.T) {
@@ -14,7 +15,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	ctx := context.Background()
 	site := testSite(t, st, "atomic")
 	failure := errors.New("second step failed")
-	err := st.WithTx(ctx, func(tx *Store) error {
+	err := st.WithTx(ctx, func(tx store.Store) error {
 		if err := tx.UpdateSiteAfterLogin(ctx, site.ID, "newapi", "new name", "", 1); err != nil {
 			return err
 		}
@@ -38,7 +39,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 		t.Fatal("partial login persisted")
 	}
 	records := []model.UsageRecord{{ExtID: "atomic", Day: "2026-12-09", Cost: 2}}
-	err = st.WithTx(ctx, func(tx *Store) error {
+	err = st.WithTx(ctx, func(tx store.Store) error {
 		if _, err := tx.InsertUsage(ctx, site.ID, records); err != nil {
 			return err
 		}
@@ -68,11 +69,11 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	if counts["usage_records"] != 0 || counts["sync_runs"] != 0 || total != 0 || cursor.WatermarkTS != 0 {
 		t.Fatal("partial batch persisted")
 	}
-	if err := st.WithTx(ctx, func(tx *Store) error {
+	if err := st.WithTx(ctx, func(tx store.Store) error {
 		if _, err := tx.InsertUsage(ctx, site.ID, records); err != nil {
 			return err
 		}
-		return tx.WithTx(ctx, func(inner *Store) error { return inner.SetKV(ctx, "nested", "committed") })
+		return tx.WithTx(ctx, func(inner store.Store) error { return inner.SetKV(ctx, "nested", "committed") })
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestWithTxPanicRollback(t *testing.T) {
 				t.Error("panic swallowed")
 			}
 		}()
-		_ = st.WithTx(ctx, func(tx *Store) error {
+		_ = st.WithTx(ctx, func(tx store.Store) error {
 			if err := tx.SetKV(ctx, "panic", "dirty"); err != nil {
 				t.Fatal(err)
 			}

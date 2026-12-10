@@ -9,14 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"relayhub/internal/store"
 	"time"
 
 	"relayhub/internal/model"
 )
 
-var ErrBindingCode = errors.New("绑定码无效、过期、已撤销或尝试过多")
-var ErrBindingRate = errors.New("尝试过于频繁，请稍后再试")
-var ErrBindingConflict = errors.New("该通知对象已绑定其他用户")
+var ErrBindingCode = store.ErrBindingCode
+var ErrBindingRate = store.ErrBindingRate
+var ErrBindingConflict = store.ErrBindingConflict
 
 func codeHash(code string) string { h := sha256.Sum256([]byte(code)); return hex.EncodeToString(h[:]) }
 
@@ -289,14 +290,7 @@ func (s *Store) ReserveNotification(ctx context.Context, n model.Notification, c
 	return status, nil
 }
 
-type NotifyDelivery struct {
-	ID                        int64
-	Notification              model.Notification
-	Channel, Address, GroupID string
-	Attempts                  int
-	ReplyID                   string
-	ReplySeq                  int
-}
+type NotifyDelivery = store.NotifyDelivery
 
 func (s *Store) DueNotifications(ctx context.Context, now time.Time) ([]NotifyDelivery, error) {
 	ctx, cancel := s.operationContext(ctx)
@@ -343,7 +337,7 @@ func (s *Store) RememberQQReply(ctx context.Context, address, group, msgID strin
 	return err
 }
 
-var ErrQQReplyUnavailable = errors.New("等待用户消息以获得被动回复凭据")
+var ErrQQReplyUnavailable = store.ErrQQReplyUnavailable
 
 // ReserveQQReply keeps a delivery's msg_id+msg_seq stable across HTTP retries.
 func (s *Store) ReserveQQReply(ctx context.Context, d *NotifyDelivery, now time.Time) error {

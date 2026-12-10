@@ -6,16 +6,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 	"sort"
-	"strings"
-	"time"
 )
 
-func NowISO() string {
-	return time.Now().Format(time.RFC3339)
-}
+var NowISO = store.NowISO
 
 func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error) {
 	ctx, cancel := s.operationContext(ctx)
@@ -255,17 +251,7 @@ func truncate(s string, n int) string {
 	return s[:n]
 }
 
-func DomainOf(baseURL string) string {
-	raw := strings.TrimSpace(baseURL)
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(u.Hostname())
-}
+var DomainOf = store.DomainOf
 
 func (s *Store) DebugCounts(ctx context.Context) (map[string]int, error) {
 	ctx, cancel := s.operationContext(ctx)

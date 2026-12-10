@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	_ "relayhub/internal/store/sqlite"
 	"testing"
 	"time"
 

@@ -34,7 +34,7 @@ type hostGate struct {
 
 type Manager struct {
 	notifications *notificationService
-	store         *store.Store
+	store         store.Store
 	keyring       *secure.Keyring
 	dataDir       string
 
@@ -102,7 +102,7 @@ type SyncOptions struct {
 	retriedAuth   bool
 }
 
-func NewManager(ctx context.Context, st *store.Store, keyring *secure.Keyring, dataDir string) (*Manager, error) {
+func NewManager(ctx context.Context, st store.Store, keyring *secure.Keyring, dataDir string) (*Manager, error) {
 	settings, err := st.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -124,15 +124,9 @@ func NewManager(ctx context.Context, st *store.Store, keyring *secure.Keyring, d
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{
-		store: st, keyring: keyring, dataDir: dataDir,
-		settings: settings, rules: rules,
-		siteLocks:                  map[int64]*sync.Mutex{},
-		clients:                    map[int64]*pooledClient{},
-		hostGates:                  map[string]*hostGate{},
-		modelSquareSettingsChanged: make(chan struct{}, 1),
-	}
-	m.notifications = newNotificationService(m)
+	m := New(st)
+	m.keyring, m.dataDir, m.settings, m.rules = keyring, dataDir, settings, rules
+
 	return m, nil
 }
 
@@ -1518,7 +1512,7 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 	if sessionErr == nil && session != "" {
 		sessionEnc, sessionErr = m.keyring.Encrypt(session)
 	}
-	if err := m.store.WithTx(ctx, func(tx *store.Store) error {
+	if err := m.store.WithTx(ctx, func(tx store.Store) error {
 		if err := tx.InsertSnapshot(ctx, snap); err != nil {
 			return fmt.Errorf("保存站点 %d 的同步快照: %w", site.ID, err)
 		}
@@ -1790,7 +1784,7 @@ func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter ad
 			return
 		}
 		inserted := 0
-		err := m.store.WithTx(ctx, func(tx *store.Store) error {
+		err := m.store.WithTx(ctx, func(tx store.Store) error {
 			var err error
 			inserted, err = tx.InsertUsage(ctx, site.ID, pending)
 			if err != nil {
@@ -2365,7 +2359,7 @@ func (m *Manager) CheckinSite(ctx context.Context, id int64) (res *adapters.Chec
 	return res, nil
 }
 
-func finishRun(ctx context.Context, st *store.Store, runID int64, err error) {
+func finishRun(ctx context.Context, st store.Store, runID int64, err error) {
 	if runID <= 0 {
 		return
 	}
@@ -2396,7 +2390,7 @@ func (m *Manager) GetSite(ctx context.Context, id int64) (*model.Site, error) {
 	return m.store.GetSite(ctx, id)
 }
 
-func (m *Manager) Store() *store.Store      { return m.store }
+func (m *Manager) Store() store.Store       { return m.store }
 func (m *Manager) Keyring() *secure.Keyring { return m.keyring }
 
 type syncRunKey struct{}
@@ -2413,4 +2407,17 @@ func (m *Manager) saveLoginMeta(ctx context.Context, id int64, adapter, name, av
 		return
 	}
 	_ = m.store.UpdateSiteAfterLogin(ctx, id, adapter, name, avatar, quota)
+}
+
+// Store is the backend-neutral persistence contract used by this service.
+type Store = store.Store
+
+// New constructs the service without I/O. NewManager additionally loads the
+// application's encrypted settings, keyring and local rules at startup.
+func New(st Store) *Manager {
+	m := &Manager{store: st, settings: model.DefaultSettings(), rules: adapters.EmptyRuleBook(),
+		siteLocks: map[int64]*sync.Mutex{}, clients: map[int64]*pooledClient{}, hostGates: map[string]*hostGate{},
+		modelSquareSettingsChanged: make(chan struct{}, 1)}
+	m.notifications = newNotificationService(m)
+	return m
 }

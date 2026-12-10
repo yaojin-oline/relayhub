@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"relayhub/internal/store"
 	"sync/atomic"
 )
 
@@ -74,7 +75,7 @@ func (t *transaction) Rollback() error {
 
 // WithTx commits only after fn succeeds; errors, cancellation and panics roll
 // back. fn must use its supplied store sequentially and never retain it.
-func (s *Store) WithTx(ctx context.Context, fn func(*Store) error) error {
+func (s *Store) WithTx(ctx context.Context, fn func(store.Store) error) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	tx, err := s.beginTx(ctx)

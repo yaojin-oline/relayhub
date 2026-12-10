@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	_ "relayhub/internal/store/sqlite"
 	"strconv"
 	"testing"
 	"time"

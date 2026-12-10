@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	_ "relayhub/internal/store/sqlite"
 	"strings"
 	"testing"
 	"time"

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"relayhub/internal/store"
 	"relayhub/internal/store/migrate"
 	"strings"
 	"time"
@@ -18,10 +19,7 @@ type Store struct {
 	queryTimeout time.Duration
 }
 
-type Options struct {
-	Path         string
-	QueryTimeout time.Duration
-}
+type Options = store.Options
 
 func (s *Store) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	timeout := s.queryTimeout
@@ -115,3 +113,9 @@ func ensureColumn(ctx context.Context, db *sql.Tx, table, column, decl string) e
 }
 
 func (s *Store) Close(ctx context.Context) error { return s.db.Close() }
+
+func init() {
+	store.Register("sqlite", func(ctx context.Context, options store.Options) (store.Store, error) { return Open(ctx, options) })
+}
+
+var _ store.Store = (*Store)(nil)
