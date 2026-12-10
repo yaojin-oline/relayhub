@@ -87,6 +87,17 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 		return nil, err
 	}
 	if err := migrate.Apply(ctx, db, func(ctx context.Context, tx *sql.Tx, version int) error {
+		if version == 5 {
+			var exists int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='settings'`).Scan(&exists); err != nil {
+				return err
+			}
+			if exists > 0 {
+				_, err := tx.ExecContext(ctx, `INSERT INTO user_settings(user_id,json) SELECT 1,value FROM settings WHERE key='app_settings'`)
+				return err
+			}
+			return nil
+		}
 		if version != 2 {
 			return nil
 		}

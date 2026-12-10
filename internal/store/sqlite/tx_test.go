@@ -16,7 +16,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	site := testSite(t, st, "atomic")
 	failure := errors.New("second step failed")
 	err := st.WithTx(ctx, func(tx store.Store) error {
-		if err := tx.UpdateSiteAfterLogin(ctx, site.ID, "newapi", "new name", "", 1); err != nil {
+		if err := tx.UpdateSiteAfterLogin(ctx, 1, site.ID, "newapi", "new name", "", 1); err != nil {
 			return err
 		}
 		if err := tx.InsertSnapshot(ctx, &model.Snapshot{SiteID: site.ID, TS: NowISO()}); err != nil {
@@ -27,7 +27,7 @@ func TestWithTxRollbackAndNestedMethods(t *testing.T) {
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
-	got, err := st.GetSite(ctx, site.ID)
+	got, err := st.GetSite(ctx, 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

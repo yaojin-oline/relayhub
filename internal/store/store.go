@@ -39,8 +39,8 @@ type Store interface {
 	LatestSnapshot(ctx context.Context, siteID int64) (*model.Snapshot, error)
 	PruneSnapshots(ctx context.Context, beforeISO string) error
 	Close(ctx context.Context) error
-	GetSettings(ctx context.Context) (model.Settings, error)
-	SaveSettings(ctx context.Context, settings model.Settings) error
+	GetSettings(ctx context.Context, userID int64) (model.Settings, error)
+	SaveSettings(ctx context.Context, userID int64, settings model.Settings) error
 	GetKV(ctx context.Context, key string) (string, bool)
 	SetKV(ctx context.Context, key, value string) error
 	ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error
@@ -50,20 +50,20 @@ type Store interface {
 	ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfRow, error)
 	ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]ModelHourlyPerfRow, error)
 	WithTx(ctx context.Context, fn func(Store) error) error
-	CreateSite(ctx context.Context, site *model.Site) (int64, error)
-	UpdateSite(ctx context.Context, site *model.Site) error
-	UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar string, quotaPerUnit float64) error
-	UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error
-	UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error
-	SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error
-	UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error
-	UpdateSiteSyncState(ctx context.Context, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error
-	UpdateSiteLastError(ctx context.Context, id int64, lastError string) error
-	GetSite(ctx context.Context, id int64) (*model.Site, error)
-	ListSites(ctx context.Context) ([]model.Site, error)
-	DeleteSite(ctx context.Context, id int64) error
-	SiteCountByStatus(ctx context.Context) (map[string]int, error)
-	BackupSites(ctx context.Context) ([]map[string]any, error)
+	CreateSite(ctx context.Context, userID int64, site *model.Site) (int64, error)
+	UpdateSite(ctx context.Context, userID int64, site *model.Site) error
+	UpdateSitePublicMeta(ctx context.Context, userID int64, id int64, name, avatar string, quotaPerUnit float64) error
+	UpdateSiteAdapter(ctx context.Context, userID int64, id int64, adapter string) error
+	UpdateSitePassword(ctx context.Context, userID int64, id int64, passwordEnc []byte) error
+	SaveSession(ctx context.Context, userID int64, id int64, sessionEnc []byte, tokenType string) error
+	UpdateSiteAfterLogin(ctx context.Context, userID int64, id int64, adapter, name, avatar string, quotaPerUnit float64) error
+	UpdateSiteSyncState(ctx context.Context, userID int64, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error
+	UpdateSiteLastError(ctx context.Context, userID int64, id int64, lastError string) error
+	GetSite(ctx context.Context, userID int64, id int64) (*model.Site, error)
+	ListSites(ctx context.Context, userID int64) ([]model.Site, error)
+	DeleteSite(ctx context.Context, userID int64, id int64) error
+	SiteCountByStatus(ctx context.Context, userID int64) (map[string]int, error)
+	BackupSites(ctx context.Context, userID int64) ([]map[string]any, error)
 	DebugCounts(ctx context.Context) (map[string]int, error)
 	PruneSyncRuns(ctx context.Context, beforeISO string) error
 	StartSyncRun(ctx context.Context, kind string, siteID *int64) (int64, error)

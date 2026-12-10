@@ -163,7 +163,7 @@ func (m *Manager) Dashboard(ctx context.Context, days int, topN int) (*Dashboard
 	endDay := now.Format("2006-01-02")
 	weekStart := now.AddDate(0, 0, -6).Format("2006-01-02")
 
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		return nil, err
 	}
@@ -671,7 +671,7 @@ func (m *Manager) Analysis(ctx context.Context) (*Analysis, error) {
 	}
 	a.TopModels, _ = m.store.TopModels(ctx, monthStart, endDay, 10)
 	siteUsage, _ := m.store.TopSites(ctx, monthStart, endDay, 5)
-	sites, _ := m.store.ListSites(ctx)
+	sites, _ := m.store.ListSites(ctx, m.ownerID())
 	siteByID := map[int64]model.Site{}
 	for _, site := range sites {
 		siteByID[site.ID] = site

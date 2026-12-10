@@ -54,7 +54,7 @@ func (m *Manager) ChangePasswords(ctx context.Context, ids []int64, dryRun bool)
 		go func(i int, id int64) {
 			defer wg.Done()
 			result := PasswordChangeResult{SiteID: id, DryRun: dryRun}
-			site, err := m.store.GetSite(ctx, id)
+			site, err := m.store.GetSite(ctx, m.ownerID(), id)
 			if err != nil || site == nil {
 				result.Message = "站点不存在"
 				results[i] = result
@@ -152,7 +152,7 @@ func (m *Manager) dropStoredSession(ctx context.Context, site *model.Site) {
 	site.SessionEnc = nil
 	site.AccessToken = nil
 	site.TokenType = ""
-	_ = m.store.SaveSession(ctx, site.ID, nil, "")
+	_ = m.store.SaveSession(ctx, m.ownerID(), site.ID, nil, "")
 }
 
 // reauthenticateAfterPasswordChange forces a clean re-login after a password
@@ -169,7 +169,7 @@ func (m *Manager) reauthenticateAfterPasswordChange(ctx context.Context, site *m
 	fresh, _, err := m.loginWithPassword(ctx, site, newPassword)
 	if err != nil {
 		msg := "密码已修改并保存，旧登录已作废，但新密码重新登录失败，请手动重新登录: " + err.Error()
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", msg,
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", msg,
 			site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 		site.Status = "error"
 		site.LastError = msg
@@ -184,7 +184,7 @@ func (m *Manager) saveNewPassword(ctx context.Context, site *model.Site, newPass
 	if err != nil {
 		return err
 	}
-	if err := m.store.UpdateSitePassword(ctx, site.ID, enc); err != nil {
+	if err := m.store.UpdateSitePassword(ctx, m.ownerID(), site.ID, enc); err != nil {
 		return err
 	}
 	site.PasswordEnc = enc

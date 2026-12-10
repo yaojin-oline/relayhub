@@ -23,7 +23,7 @@ func TestProfileWarningThreshold(t *testing.T) {
 		BaseURL: "https://test.example.com", Domain: "test.example.com",
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active",
 	}
-	if _, err := st.CreateSite(context.Background(), site); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 23, 12, 0, 0, 0, time.Local)
@@ -73,7 +73,7 @@ func TestProfileTrendDetection(t *testing.T) {
 		BaseURL: "https://test.example.com", Domain: "test.example.com",
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active",
 	}
-	if _, err := st.CreateSite(context.Background(), site); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 23, 12, 0, 0, 0, time.Local)

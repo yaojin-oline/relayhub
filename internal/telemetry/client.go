@@ -209,7 +209,7 @@ func (r *Reporter) snapshot(ctx context.Context) (Beat, error) {
 		_ = r.saveState(first, r.lastBeat)
 	}
 	r.mu.Unlock()
-	settings, e := r.Store.GetSettings(ctx)
+	settings, e := r.Store.GetSettings(ctx, 1)
 	if e != nil {
 		return Beat{}, e
 	}

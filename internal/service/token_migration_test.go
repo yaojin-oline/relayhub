@@ -30,7 +30,7 @@ func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000,
 		Status: "active", AccessToken: []byte("legacy-token"), TokenType: "Bearer",
 	}
-	if _, err := st.CreateSite(context.Background(), site); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	m, err := NewManager(context.Background(), st, keyring, dir)
@@ -39,7 +39,7 @@ func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 	}
 	m.MigratePlaintextTokens(context.Background())
 
-	loaded, err := st.GetSite(context.Background(), site.ID)
+	loaded, err := st.GetSite(context.Background(), 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ func TestOperationCancellationAndTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	st := testStore(t)
-	if _, err := st.ListSites(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := st.ListSites(ctx, 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 	// Hold the only connection so the query must wait in database/sql. This
@@ -23,7 +23,7 @@ func TestOperationCancellationAndTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.queryTimeout = 20 * time.Millisecond
-	_, err = st.ListSites(context.Background())
+	_, err = st.ListSites(context.Background(), 1)
 	conn.Close()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout lost: %v", err)

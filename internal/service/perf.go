@@ -129,7 +129,7 @@ func (m *Manager) PlazaPerfSummary(ctx context.Context, hours int, recentModels 
 		hours = 24 * 30
 	}
 
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		return nil, err
 	}
@@ -759,7 +759,7 @@ func (m *Manager) PlazaPerfDetail(ctx context.Context, modelName string, hours i
 	}
 	reqKey := strings.ToLower(reqBase)
 
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		return nil, err
 	}

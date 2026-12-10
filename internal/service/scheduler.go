@@ -170,7 +170,7 @@ func (m *Manager) maybeSyncModels(ctx context.Context, state *schedulerState) {
 		state.mu.Unlock()
 		return
 	}
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		state.mu.Unlock()
 		return

@@ -10,14 +10,14 @@ import (
 	"strings"
 )
 
-func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
+func (s *Store) GetSettings(ctx context.Context, userID int64) (model.Settings, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	settings := model.DefaultSettings()
 	var raw string
-	err := s.executor().QueryRowContext(ctx, `SELECT value FROM settings WHERE key='app_settings'`).Scan(&raw)
+	err := s.executor().QueryRowContext(ctx, `SELECT json FROM user_settings WHERE user_id=?`, userID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return settings, s.SaveSettings(ctx, settings)
+		return settings, s.SaveSettings(ctx, userID, settings)
 	}
 	if err != nil {
 		return settings, err
@@ -68,7 +68,7 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 	return settings, nil
 }
 
-func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) error {
+func (s *Store) SaveSettings(ctx context.Context, userID int64, settings model.Settings) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	settings.NormalizeNotifications()
@@ -79,8 +79,8 @@ func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) error
 		return err
 	}
 	_, err = s.executor().ExecContext(ctx,
-		`INSERT INTO settings(key,value) VALUES('app_settings',?)
-		 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(b))
+		`INSERT INTO user_settings(user_id,json) VALUES(?,?)
+		 ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, userID, string(b))
 	return err
 }
 

@@ -40,7 +40,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	sites, err := s.ListSites(ctx)
+	sites, err := s.ListSites(ctx, 1)
 	if err != nil {
 		panic(err)
 	}

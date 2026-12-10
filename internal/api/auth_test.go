@@ -186,7 +186,7 @@ func TestMultiUserCannotBeDisabledWithoutLogin(t *testing.T) {
 		t.Fatalf("authenticated disable status=%d settings=%+v body=%s", resp.Code, srv.mgr.Settings(), resp.Body.String())
 	}
 	// The flag is persisted in the existing settings store and survives reload.
-	persisted, err := srv.mgr.Store().GetSettings(context.Background())
+	persisted, err := srv.mgr.Store().GetSettings(context.Background(), 1)
 	if err != nil || persisted.MultiUserEnabled {
 		t.Fatalf("multi-user setting persistence: enabled=%v err=%v", persisted.MultiUserEnabled, err)
 	}

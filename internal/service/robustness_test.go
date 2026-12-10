@@ -84,7 +84,7 @@ func TestFailedOperationsRecordActualError(t *testing.T) {
 func TestSiteMutationRespectsActiveSync(t *testing.T) {
 	m := newTestManager(t)
 	site := &model.Site{BaseURL: "https://example.com", Account: "alice", Remark: "original", Status: "active", CurrencyRate: 1, QuotaPerUnit: 500000}
-	if _, err := m.store.CreateSite(context.Background(), site); err != nil {
+	if _, err := m.store.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	lock := m.siteLock(site.ID)
@@ -96,7 +96,7 @@ func TestSiteMutationRespectsActiveSync(t *testing.T) {
 	if err := m.DeleteSite(context.Background(), site.ID); err == nil {
 		t.Fatal("delete accepted during sync")
 	}
-	saved, err := m.store.GetSite(context.Background(), site.ID)
+	saved, err := m.store.GetSite(context.Background(), 1, site.ID)
 	if err != nil || saved == nil || saved.Remark != "original" {
 		t.Fatalf("site mutated during sync: %+v, %v", saved, err)
 	}
@@ -120,7 +120,7 @@ func TestReloadSettingsPreservesSecretAndSettingsAreIndependent(t *testing.T) {
 	if m.Settings().ProxyPool[0] != settings.Proxy {
 		t.Fatal("returned settings alias live state")
 	}
-	persisted, err := m.store.GetSettings(context.Background())
+	persisted, err := m.store.GetSettings(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestCancelledSyncAllDoesNotStartWork(t *testing.T) {
 	m := newTestManager(t)
 	for i := range 10 {
 		site := &model.Site{BaseURL: fmt.Sprintf("https://site%d.example", i), Account: "alice", Status: "active", CurrencyRate: 1, QuotaPerUnit: 500000}
-		if _, err := m.store.CreateSite(context.Background(), site); err != nil {
+		if _, err := m.store.CreateSite(context.Background(), 1, site); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,7 +225,7 @@ func TestCancelledSyncAllDoesNotStartWork(t *testing.T) {
 func TestSyncFailsWhenSnapshotCannotBePersisted(t *testing.T) {
 	m := newTestManager(t)
 	site := &model.Site{BaseURL: "https://snapshot.example", Domain: "snapshot.example", Account: "alice", Status: "active", CurrencyRate: 1, QuotaPerUnit: 500000}
-	if _, err := m.store.CreateSite(context.Background(), site); err != nil {
+	if _, err := m.store.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	m.hostGates = map[string]*hostGate{}

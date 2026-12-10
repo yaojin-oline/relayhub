@@ -272,14 +272,14 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	defer m.Close()
 	site := &model.Site{BaseURL: upstream.URL, Adapter: "newapi", Status: "active", LastLogTS: 123,
 		CheckinEnabled: true, CheckedInToday: true, LastCheckinDay: "2026-12-09", LastSyncAt: "original"}
-	if _, err := m.store.CreateSite(context.Background(), site); err != nil {
+	if _, err := m.store.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.store.UpdateSite(context.Background(), site); err != nil {
+	if err := m.store.UpdateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	// CreateSite initializes these fields itself; establish the state being protected.
-	baseline, err := m.store.GetSite(context.Background(), site.ID)
+	baseline, err := m.store.GetSite(context.Background(), 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	}
 	s.jitter = func() time.Duration { return 0 }
 	s.refreshRound(context.Background())
-	saved, err := m.store.GetSite(context.Background(), site.ID)
+	saved, err := m.store.GetSite(context.Background(), 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	}
 	fail.Store(true)
 	s.refreshRound(context.Background())
-	saved, err = m.store.GetSite(context.Background(), site.ID)
+	saved, err = m.store.GetSite(context.Background(), 1, site.ID)
 	if err != nil || !strings.Contains(saved.LastError, "pricing unavailable") || s.failures[site.ID].consecutive != 1 {
 		t.Fatalf("warning not recorded as failure: site=%+v failures=%+v err=%v", saved, s.failures, err)
 	}
@@ -324,7 +324,7 @@ func TestModelSquareUsesOnlyPublicPathAndPreservesAccountState(t *testing.T) {
 	}
 	fail.Store(false)
 	s.refreshRound(context.Background())
-	saved, err = m.store.GetSite(context.Background(), site.ID)
+	saved, err = m.store.GetSite(context.Background(), 1, site.ID)
 	if err != nil || saved.LastError != "" || len(s.failures) != 0 {
 		t.Fatalf("recovery failed: site=%+v err=%v", saved, err)
 	}

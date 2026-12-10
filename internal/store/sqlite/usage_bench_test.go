@@ -20,7 +20,7 @@ func BenchmarkInsertUsageIncremental(b *testing.B) {
 	var target int64
 	for siteNum := 0; siteNum < 30; siteNum++ {
 		site := &model.Site{BaseURL: "https://example.com", Account: fmt.Sprint(siteNum), CurrencyRate: 1, Status: "active"}
-		if _, err := st.CreateSite(context.Background(), site); err != nil {
+		if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 			b.Fatal(err)
 		}
 		target = site.ID
@@ -50,7 +50,7 @@ func BenchmarkUsageDayAggregation(b *testing.B) {
 	var target int64
 	for siteNum := 0; siteNum < 30; siteNum++ {
 		site := &model.Site{BaseURL: "https://example.com", Account: fmt.Sprint(siteNum), CurrencyRate: 1, Status: "active"}
-		if _, err := st.CreateSite(context.Background(), site); err != nil {
+		if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 			b.Fatal(err)
 		}
 		target = site.ID

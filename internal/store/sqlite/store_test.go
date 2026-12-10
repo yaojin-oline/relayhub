@@ -54,10 +54,10 @@ func TestModelSquareIntervalDefaultsForStoredSettings(t *testing.T) {
 		{`{"model_square_interval_minutes":1441}`, 1440},
 		{`{"model_square_interval_minutes":9}`, 9},
 	} {
-		if err := st.SetKV(context.Background(), "app_settings", tc.raw); err != nil {
+		if _, err := st.db.ExecContext(context.Background(), `INSERT INTO user_settings(user_id,json) VALUES(1,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, tc.raw); err != nil {
 			t.Fatal(err)
 		}
-		settings, err := st.GetSettings(context.Background())
+		settings, err := st.GetSettings(context.Background(), 1)
 		if err != nil || settings.ModelSquareIntervalMinutes != tc.want {
 			t.Fatalf("raw=%s interval=%d err=%v", tc.raw, settings.ModelSquareIntervalMinutes, err)
 		}
@@ -67,7 +67,7 @@ func TestModelSquareIntervalDefaultsForStoredSettings(t *testing.T) {
 func testSite(t *testing.T, st *Store, account string) *model.Site {
 	t.Helper()
 	site := &model.Site{BaseURL: "https://example.com", Account: account, CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active"}
-	if _, err := st.CreateSite(context.Background(), site); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, site); err != nil {
 		t.Fatal(err)
 	}
 	return site
@@ -161,7 +161,7 @@ func TestDeleteSiteRollsBackAllChanges(t *testing.T) {
 	if _, err := st.db.ExecContext(context.Background(), `CREATE TRIGGER refuse_delete BEFORE DELETE ON sites BEGIN SELECT RAISE(ABORT, 'blocked'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteSite(context.Background(), site.ID); err == nil {
+	if err := st.DeleteSite(context.Background(), 1, site.ID); err == nil {
 		t.Fatal("expected deletion to fail")
 	}
 	runs, err := st.ListSyncRuns(context.Background(), 10)
@@ -171,7 +171,7 @@ func TestDeleteSiteRollsBackAllChanges(t *testing.T) {
 	if _, err := st.db.ExecContext(context.Background(), `DROP TRIGGER refuse_delete`); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteSite(context.Background(), site.ID); err != nil {
+	if err := st.DeleteSite(context.Background(), 1, site.ID); err != nil {
 		t.Fatal(err)
 	}
 	runs, err = st.ListSyncRuns(context.Background(), 10)

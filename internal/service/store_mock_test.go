@@ -47,7 +47,7 @@ func (m *memoryStore) CountUsers(context.Context) (int, error) {
 }
 
 func (m *memoryStore) Close(context.Context) error { return nil }
-func (m *memoryStore) GetSite(ctx context.Context, id int64) (*model.Site, error) {
+func (m *memoryStore) GetSite(ctx context.Context, userID int64, id int64) (*model.Site, error) {
 	m.seen = ctx
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (m *memoryStore) GetSite(ctx context.Context, id int64) (*model.Site, error
 	}
 	return &s, nil
 }
-func (m *memoryStore) ListSites(ctx context.Context) ([]model.Site, error) {
+func (m *memoryStore) ListSites(ctx context.Context, userID int64) ([]model.Site, error) {
 	m.seen = ctx
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -81,7 +81,7 @@ func (m *memoryStore) LatestSnapshots(ctx context.Context) (map[int64]model.Snap
 	m.seen = ctx
 	return m.snapshots, nil
 }
-func (m *memoryStore) DeleteSite(ctx context.Context, id int64) error {
+func (m *memoryStore) DeleteSite(ctx context.Context, userID int64, id int64) error {
 	m.seen = ctx
 	delete(m.sites, id)
 	delete(m.snapshots, id)
@@ -182,10 +182,10 @@ func (m *memoryStore) InsertSnapshot(ctx context.Context, snap *model.Snapshot) 
 func (m *memoryStore) PruneSnapshots(ctx context.Context, beforeISO string) error {
 	panic("unexpected mock call: PruneSnapshots")
 }
-func (m *memoryStore) GetSettings(ctx context.Context) (model.Settings, error) {
+func (m *memoryStore) GetSettings(ctx context.Context, userID int64) (model.Settings, error) {
 	panic("unexpected mock call: GetSettings")
 }
-func (m *memoryStore) SaveSettings(ctx context.Context, settings model.Settings) error {
+func (m *memoryStore) SaveSettings(ctx context.Context, userID int64, settings model.Settings) error {
 	panic("unexpected mock call: SaveSettings")
 }
 func (m *memoryStore) GetKV(ctx context.Context, key string) (string, bool) {
@@ -215,37 +215,37 @@ func (m *memoryStore) ModelUsageHourlyStats(ctx context.Context, sinceTS int64) 
 func (m *memoryStore) WithTx(ctx context.Context, fn func(store.Store) error) error {
 	panic("unexpected mock call: WithTx")
 }
-func (m *memoryStore) CreateSite(ctx context.Context, site *model.Site) (int64, error) {
+func (m *memoryStore) CreateSite(ctx context.Context, userID int64, site *model.Site) (int64, error) {
 	panic("unexpected mock call: CreateSite")
 }
-func (m *memoryStore) UpdateSite(ctx context.Context, site *model.Site) error {
+func (m *memoryStore) UpdateSite(ctx context.Context, userID int64, site *model.Site) error {
 	panic("unexpected mock call: UpdateSite")
 }
-func (m *memoryStore) UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar string, quotaPerUnit float64) error {
+func (m *memoryStore) UpdateSitePublicMeta(ctx context.Context, userID int64, id int64, name, avatar string, quotaPerUnit float64) error {
 	panic("unexpected mock call: UpdateSitePublicMeta")
 }
-func (m *memoryStore) UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error {
+func (m *memoryStore) UpdateSiteAdapter(ctx context.Context, userID int64, id int64, adapter string) error {
 	panic("unexpected mock call: UpdateSiteAdapter")
 }
-func (m *memoryStore) UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error {
+func (m *memoryStore) UpdateSitePassword(ctx context.Context, userID int64, id int64, passwordEnc []byte) error {
 	panic("unexpected mock call: UpdateSitePassword")
 }
-func (m *memoryStore) SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error {
+func (m *memoryStore) SaveSession(ctx context.Context, userID int64, id int64, sessionEnc []byte, tokenType string) error {
 	panic("unexpected mock call: SaveSession")
 }
-func (m *memoryStore) UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
+func (m *memoryStore) UpdateSiteAfterLogin(ctx context.Context, userID int64, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
 	panic("unexpected mock call: UpdateSiteAfterLogin")
 }
-func (m *memoryStore) UpdateSiteSyncState(ctx context.Context, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
+func (m *memoryStore) UpdateSiteSyncState(ctx context.Context, userID int64, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
 	panic("unexpected mock call: UpdateSiteSyncState")
 }
-func (m *memoryStore) UpdateSiteLastError(ctx context.Context, id int64, lastError string) error {
+func (m *memoryStore) UpdateSiteLastError(ctx context.Context, userID int64, id int64, lastError string) error {
 	panic("unexpected mock call: UpdateSiteLastError")
 }
-func (m *memoryStore) SiteCountByStatus(ctx context.Context) (map[string]int, error) {
+func (m *memoryStore) SiteCountByStatus(ctx context.Context, userID int64) (map[string]int, error) {
 	panic("unexpected mock call: SiteCountByStatus")
 }
-func (m *memoryStore) BackupSites(ctx context.Context) ([]map[string]any, error) {
+func (m *memoryStore) BackupSites(ctx context.Context, userID int64) ([]map[string]any, error) {
 	panic("unexpected mock call: BackupSites")
 }
 func (m *memoryStore) DebugCounts(ctx context.Context) (map[string]int, error) {

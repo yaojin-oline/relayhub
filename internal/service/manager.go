@@ -32,6 +32,9 @@ type hostGate struct {
 }
 
 type Manager struct {
+	userID        int64
+	usersMu       sync.Mutex
+	users         map[int64]*Manager
 	notifications *notificationService
 	store         store.Store
 	keyring       *secure.Keyring
@@ -102,7 +105,11 @@ type SyncOptions struct {
 }
 
 func NewManager(ctx context.Context, st store.Store, keyring *secure.Keyring, dataDir string) (*Manager, error) {
-	settings, err := st.GetSettings(ctx)
+	return newManager(ctx, st, keyring, dataDir, 1)
+}
+
+func newManager(ctx context.Context, st store.Store, keyring *secure.Keyring, dataDir string, userID int64) (*Manager, error) {
+	settings, err := st.GetSettings(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +131,46 @@ func NewManager(ctx context.Context, st store.Store, keyring *secure.Keyring, da
 		return nil, err
 	}
 	m := New(st)
+	m.userID = userID
 	m.keyring, m.dataDir, m.settings, m.rules = keyring, dataDir, settings, rules
 
 	return m, nil
 }
 
+// ForUser retains separate settings, clients and locks for each user's requests.
+func (m *Manager) ForUser(ctx context.Context, userID int64) (*Manager, error) {
+	if userID <= 0 || userID == m.ownerID() {
+		return m, nil
+	}
+	m.usersMu.Lock()
+	defer m.usersMu.Unlock()
+	if scoped := m.users[userID]; scoped != nil {
+		return scoped, nil
+	}
+	scoped, err := newManager(ctx, m.store, m.keyring, m.dataDir, userID)
+	if err != nil {
+		return nil, err
+	}
+	if m.users == nil {
+		m.users = make(map[int64]*Manager)
+	}
+	m.users[userID] = scoped
+	return scoped, nil
+}
+
+func (m *Manager) ownerID() int64 {
+	if m.userID <= 0 {
+		return 1
+	}
+	return m.userID
+}
+
 func (m *Manager) Close() {
+	m.usersMu.Lock()
+	for _, scoped := range m.users {
+		scoped.Close()
+	}
+	m.usersMu.Unlock()
 	if m.notifications != nil {
 		m.notifications.close()
 	}
@@ -221,7 +262,7 @@ func (m *Manager) RefreshProxyPool(ctx context.Context) (int, int, error) {
 	settings = latest
 	rebuildProxyPool(&settings)
 	settings.ProxySubError = subErr
-	if err := m.store.SaveSettings(ctx, settings); err != nil {
+	if err := m.store.SaveSettings(ctx, m.ownerID(), settings); err != nil {
 		return settings.ProxySubNodeCount, 0, err
 	}
 	m.mu.Lock()
@@ -251,7 +292,7 @@ func (m *Manager) ProxyEntries() []netx.ProxyEntry {
 func (m *Manager) ReloadSettings(ctx context.Context) error {
 	m.settingsMu.Lock()
 	defer m.settingsMu.Unlock()
-	settings, err := m.store.GetSettings(ctx)
+	settings, err := m.store.GetSettings(ctx, m.ownerID())
 	if err != nil {
 		return err
 	}
@@ -315,7 +356,7 @@ func (m *Manager) SaveSettingsWithSecret(ctx context.Context, settings model.Set
 	}
 	settings.CaptchaAPIKeyConfigured = settings.CaptchaAPIKey != ""
 	rebuildProxyPool(&settings)
-	if err := m.store.SaveSettings(ctx, settings); err != nil {
+	if err := m.store.SaveSettings(ctx, m.ownerID(), settings); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -360,7 +401,7 @@ func (m *Manager) siteLock(id int64) *sync.Mutex {
 }
 
 func (m *Manager) ListSiteViews(ctx context.Context) ([]SiteView, error) {
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +432,7 @@ func (m *Manager) ListSiteViews(ctx context.Context) ([]SiteView, error) {
 }
 
 func (m *Manager) GetSiteView(ctx context.Context, id int64) (*SiteView, error) {
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +534,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 	if site.QuotaPerUnit <= 0 {
 		site.QuotaPerUnit = 500000
 	}
-	if _, err := m.store.CreateSite(ctx, site); err != nil {
+	if _, err := m.store.CreateSite(ctx, m.ownerID(), site); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, "", errors.New("该站点地址和账号已存在")
 		}
@@ -502,7 +543,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 	warning := ""
 	hasImportedSession := false
 	if enc, ok := m.encodeSessionFromInput(site.BaseURL, input.Cookies, input.AccessToken); ok {
-		_ = m.store.SaveSession(ctx, site.ID, enc, "Bearer")
+		_ = m.store.SaveSession(ctx, m.ownerID(), site.ID, enc, "Bearer")
 		site.SessionEnc = enc
 		hasImportedSession = true
 	}
@@ -514,7 +555,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 		// information (branding + model plaza) instead of refusing the site.
 		if _, err := m.SyncPublicInfo(loginCtx, site.ID); err != nil {
 			warning = err.Error()
-			_ = m.store.UpdateSiteSyncState(ctx, site.ID, "anonymous", err.Error(), false, false, "")
+			_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "anonymous", err.Error(), false, false, "")
 		}
 		view, _ := m.GetSiteView(ctx, site.ID)
 		return view, warning, nil
@@ -524,7 +565,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 		// The login failed but the site is still reachable: keep whatever public
 		// information can be collected so the entry is not a dead row.
 		_, _ = m.SyncPublicInfo(loginCtx, site.ID)
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), false, false, "")
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), false, false, "")
 	}
 	view, _ := m.GetSiteView(ctx, site.ID)
 	return view, warning, nil
@@ -593,7 +634,7 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 		return nil, errors.New("该站点正在同步中")
 	}
 	defer lock.Unlock()
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -668,7 +709,7 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 		site.TokenType = "Bearer"
 		sessionImported = true
 	}
-	if err := m.store.UpdateSite(ctx, site); err != nil {
+	if err := m.store.UpdateSite(ctx, m.ownerID(), site); err != nil {
 		return nil, err
 	}
 	if baseChanged || accountChanged {
@@ -689,7 +730,7 @@ func (m *Manager) UpdateSite(ctx context.Context, id int64, input SiteInput) (*S
 			if err := m.loginAndPrimeLocked(syncCtx, site.ID, loginPrimeOptions{
 				PreferSession: sessionImported && !passwordChanged,
 			}); err != nil {
-				_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), false, false, "")
+				_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), false, false, "")
 			}
 		} else {
 			hasModels, hasErr := m.store.HasSiteModels(ctx, site.ID)
@@ -708,7 +749,7 @@ func (m *Manager) DeleteSite(ctx context.Context, id int64) error {
 	}
 	defer lock.Unlock()
 	m.evictClient(id)
-	return m.store.DeleteSite(ctx, id)
+	return m.store.DeleteSite(ctx, m.ownerID(), id)
 }
 
 func (m *Manager) detectAdapter(ctx context.Context, client *netx.Client) string {
@@ -965,7 +1006,7 @@ func (m *Manager) decryptSession(site *model.Site) string {
 // MigratePlaintextTokens folds legacy access_token values into the encrypted
 // session blob and clears the plaintext column.
 func (m *Manager) MigratePlaintextTokens(ctx context.Context) {
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		log.Printf("扫描明文 Access Token 失败: %v", err)
 		return
@@ -985,7 +1026,7 @@ func (m *Manager) MigratePlaintextTokens(ctx context.Context) {
 		if tokenType == "" {
 			tokenType = "Bearer"
 		}
-		if err := m.store.SaveSession(ctx, site.ID, enc, tokenType); err != nil {
+		if err := m.store.SaveSession(ctx, m.ownerID(), site.ID, enc, tokenType); err != nil {
 			log.Printf("写入站点 %d 的加密会话失败: %v", site.ID, err)
 			continue
 		}
@@ -1006,7 +1047,7 @@ func (m *Manager) persistSession(ctx context.Context, site *model.Site, adapter 
 		return
 	}
 	if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); !ok || !meta.ready {
-		_ = m.store.SaveSession(ctx, site.ID, enc, site.TokenType)
+		_ = m.store.SaveSession(ctx, m.ownerID(), site.ID, enc, site.TokenType)
 	}
 	site.SessionEnc = enc
 }
@@ -1113,7 +1154,7 @@ func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginP
 	reqCounter := &netx.RequestCounter{}
 	ctx = netx.WithRequestCounter(ctx, reqCounter)
 
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -1151,11 +1192,11 @@ func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginP
 				if pub, pubErr := m.syncPublicInfoLocked(ctx, site, reqCounter); pubErr == nil && pub != nil {
 					pub.DurationMS = time.Since(start).Milliseconds()
 					pub.Message = strings.TrimSpace("会话无效（" + ovErr.Error() + "），已同步公开信息")
-					_ = m.store.UpdateSiteSyncState(ctx, site.ID, "expired", pub.Message, site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+					_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "expired", pub.Message, site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 					logSiteSyncSummary(site, pub, nil)
 					return nil
 				}
-				_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", ovErr.Error(), false, false, "")
+				_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", ovErr.Error(), false, false, "")
 				logSiteSyncSummary(site, &SyncResult{
 					SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
 					DurationMS: time.Since(start).Milliseconds(),
@@ -1163,7 +1204,7 @@ func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginP
 				return ovErr
 			}
 		} else if password == "" {
-			_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", buildErr.Error(), false, false, "")
+			_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", buildErr.Error(), false, false, "")
 			logSiteSyncSummary(site, &SyncResult{
 				SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
 				DurationMS: time.Since(start).Milliseconds(),
@@ -1173,7 +1214,7 @@ func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginP
 	}
 	adapter, result, err := m.loginWithPasswordAndSeed(ctx, site, password, seedSession)
 	if err != nil {
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), false, false, "")
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), false, false, "")
 		logSiteSyncSummary(site, &SyncResult{
 			SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
 			DurationMS: time.Since(start).Milliseconds(),
@@ -1234,7 +1275,7 @@ func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions
 	runID, _ := m.store.StartSyncRun(ctx, "sync", &id)
 	ctx = context.WithValue(ctx, syncRunKey{}, runID)
 	defer func() { finishRun(ctx, m.store, runID, retErr) }()
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -1286,13 +1327,13 @@ func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions
 				pub.DurationMS = time.Since(start).Milliseconds()
 			}
 			pub.OK = false
-			_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+			_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 			logSiteSyncSummary(site, pub, err)
 			return pub, err
 		}
 		// Do not hammer login endpoints (which carry strict rate limits / Turnstile)
 		// on transient 429 / 5xx / timeout errors.
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 		logSiteSyncSummary(site, &SyncResult{
 			SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
 			DurationMS: time.Since(start).Milliseconds(),
@@ -1313,7 +1354,7 @@ func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions
 			return pub, nil
 		}
 		msg := "登录状态失效，且未保存密码，请重新导入 Cookie"
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", msg, false, false, "")
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", msg, false, false, "")
 		errMissing := errors.New(msg)
 		logSiteSyncSummary(site, &SyncResult{
 			SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
@@ -1329,11 +1370,11 @@ func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions
 				pub.DurationMS = time.Since(start).Milliseconds()
 			}
 			pub.OK = false
-			_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", loginErr.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+			_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", loginErr.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 			logSiteSyncSummary(site, pub, loginErr)
 			return pub, loginErr
 		}
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", loginErr.Error(), false, false, "")
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", loginErr.Error(), false, false, "")
 		logSiteSyncSummary(site, &SyncResult{
 			SiteID: site.ID, Requests: reqCounter.Total.Load(), SyncMode: "error",
 			DurationMS: time.Since(start).Milliseconds(),
@@ -1367,13 +1408,13 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 		var err error
 		overview, err = adapter.FetchOverview(ctx)
 		if err != nil {
-			_ = m.store.UpdateSiteSyncState(ctx, site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+			_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "error", err.Error(), site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 			return result, err
 		}
 	}
 	if site.Adapter == "" || site.Adapter == "auto" {
 		site.Adapter = adapter.Name()
-		_ = m.store.UpdateSiteAdapter(ctx, site.ID, site.Adapter)
+		_ = m.store.UpdateSiteAdapter(ctx, m.ownerID(), site.ID, site.Adapter)
 	}
 	checkin, _ := adapter.FetchCheckin(ctx)
 	if checkin != nil && checkin.Enabled && settings.AutoCheckin && !checkin.CheckedIn {
@@ -1501,15 +1542,15 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 			return fmt.Errorf("保存站点 %d 的同步快照: %w", site.ID, err)
 		}
 		if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); ok && meta.ready {
-			if err := tx.UpdateSiteAfterLogin(ctx, site.ID, meta.adapter, meta.name, meta.avatar, meta.quota); err != nil {
+			if err := tx.UpdateSiteAfterLogin(ctx, m.ownerID(), site.ID, meta.adapter, meta.name, meta.avatar, meta.quota); err != nil {
 				return err
 			}
 		}
-		if err := tx.UpdateSiteSyncState(ctx, site.ID, status, lastError, checkinEnabled, checkedIn, lastCheckinDay); err != nil {
+		if err := tx.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, status, lastError, checkinEnabled, checkedIn, lastCheckinDay); err != nil {
 			return fmt.Errorf("更新站点 %d 的同步状态: %w", site.ID, err)
 		}
 		if sessionErr == nil && len(sessionEnc) > 0 {
-			return tx.SaveSession(ctx, site.ID, sessionEnc, site.TokenType)
+			return tx.SaveSession(ctx, m.ownerID(), site.ID, sessionEnc, site.TokenType)
 		}
 		return nil
 	}); err != nil {
@@ -1548,7 +1589,7 @@ func (m *Manager) runPublicInfo(ctx context.Context, id int64, background bool) 
 		return nil, errors.New("该站点正在同步中")
 	}
 	defer lock.Unlock()
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -1566,7 +1607,7 @@ func (m *Manager) runPublicInfo(ctx context.Context, id int64, background bool) 
 	ctx = netx.WithRequestCounter(ctx, reqCounter)
 	result, err := m.collectPublicInfoLocked(ctx, site, reqCounter, background)
 	if background && err != nil {
-		if saveErr := m.store.UpdateSiteLastError(ctx, id, err.Error()); saveErr != nil {
+		if saveErr := m.store.UpdateSiteLastError(ctx, m.ownerID(), id, err.Error()); saveErr != nil {
 			log.Printf("[scheduler] model-square: site=%d save last_error: %v", id, saveErr)
 		}
 	}
@@ -1606,7 +1647,7 @@ func (m *Manager) collectPublicInfoLocked(ctx context.Context, site *model.Site,
 		if len(warnings) > 0 {
 			return nil, fmt.Errorf("刷新站点 %d 模型广场: %s", site.ID, result.Message)
 		}
-		if err := m.store.UpdateSiteLastError(ctx, site.ID, ""); err != nil {
+		if err := m.store.UpdateSiteLastError(ctx, m.ownerID(), site.ID, ""); err != nil {
 			return nil, fmt.Errorf("更新站点 %d 模型广场状态: %w", site.ID, err)
 		}
 		return result, nil
@@ -1615,7 +1656,7 @@ func (m *Manager) collectPublicInfoLocked(ctx context.Context, site *model.Site,
 	if len(site.SessionEnc) > 0 {
 		status = "expired"
 	}
-	_ = m.store.UpdateSiteSyncState(ctx, site.ID, status, result.Message, site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
+	_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, status, result.Message, site.CheckinEnabled, site.CheckedInToday, site.LastCheckinDay)
 	m.persistSession(ctx, site, adapter)
 	return result, nil
 }
@@ -1641,7 +1682,7 @@ func (m *Manager) collectPublicInfo(ctx context.Context, site *model.Site, adapt
 		}
 	}
 	if name != site.Name || avatar != site.Avatar || quotaPerUnit != site.QuotaPerUnit {
-		_ = m.store.UpdateSitePublicMeta(ctx, site.ID, name, avatar, quotaPerUnit)
+		_ = m.store.UpdateSitePublicMeta(ctx, m.ownerID(), site.ID, name, avatar, quotaPerUnit)
 		site.Name, site.Avatar, site.QuotaPerUnit = name, avatar, quotaPerUnit
 	}
 	if prices, err := adapter.FetchModels(ctx); err != nil {
@@ -1656,7 +1697,7 @@ func (m *Manager) collectPublicInfo(ctx context.Context, site *model.Site, adapt
 	}
 	if site.Adapter == "" || site.Adapter == "auto" {
 		site.Adapter = adapter.Name()
-		_ = m.store.UpdateSiteAdapter(ctx, site.ID, site.Adapter)
+		_ = m.store.UpdateSiteAdapter(ctx, m.ownerID(), site.ID, site.Adapter)
 	}
 	return warnings
 }
@@ -2180,7 +2221,7 @@ func (m *Manager) tagModels(prices []adapters.PriceEntry) []model.ModelPrice {
 // Enumerating sites is bounded by the store timeout even for a cancelled
 // round, preserving the per-site cancellation results returned by this API.
 func (m *Manager) SyncAll(ctx context.Context, opts SyncOptions) []SyncResult {
-	sites, err := m.store.ListSites(context.WithoutCancel(ctx))
+	sites, err := m.store.ListSites(context.WithoutCancel(ctx), m.ownerID())
 	if err != nil {
 		return []SyncResult{{OK: false, Message: err.Error()}}
 	}
@@ -2233,7 +2274,7 @@ func (m *Manager) SyncModels(ctx context.Context, id int64) (n int, retErr error
 	defer lock.Unlock()
 	runID, _ := m.store.StartSyncRun(ctx, "models", &id)
 	defer func() { finishRun(ctx, m.store, runID, retErr) }()
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return 0, fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -2270,7 +2311,7 @@ func (m *Manager) SyncModels(ctx context.Context, id int64) (n int, retErr error
 }
 
 func (m *Manager) SyncAllModels(ctx context.Context) []SyncResult {
-	sites, err := m.store.ListSites(ctx)
+	sites, err := m.store.ListSites(ctx, m.ownerID())
 	if err != nil {
 		return []SyncResult{{OK: false, Message: err.Error()}}
 	}
@@ -2308,7 +2349,7 @@ func (m *Manager) CheckinSite(ctx context.Context, id int64) (res *adapters.Chec
 	defer lock.Unlock()
 	runID, _ := m.store.StartSyncRun(ctx, "checkin", &id)
 	defer func() { finishRun(ctx, m.store, runID, retErr) }()
-	site, err := m.store.GetSite(ctx, id)
+	site, err := m.store.GetSite(ctx, m.ownerID(), id)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点 %d: %w", id, err)
 	}
@@ -2337,7 +2378,7 @@ func (m *Manager) CheckinSite(ctx context.Context, id int64) (res *adapters.Chec
 		return nil, err
 	}
 	if res != nil && res.Success {
-		_ = m.store.UpdateSiteSyncState(ctx, site.ID, "active", "", true, true, time.Now().Format("2006-01-02"))
+		_ = m.store.UpdateSiteSyncState(ctx, m.ownerID(), site.ID, "active", "", true, true, time.Now().Format("2006-01-02"))
 	}
 	m.persistSession(ctx, site, adapter)
 	return res, nil
@@ -2371,7 +2412,7 @@ func maxFloat(a, b float64) float64 {
 }
 
 func (m *Manager) GetSite(ctx context.Context, id int64) (*model.Site, error) {
-	return m.store.GetSite(ctx, id)
+	return m.store.GetSite(ctx, m.ownerID(), id)
 }
 
 func (m *Manager) Store() store.Store       { return m.store }
@@ -2390,7 +2431,7 @@ func (m *Manager) saveLoginMeta(ctx context.Context, id int64, adapter, name, av
 		*meta = loginMeta{true, adapter, name, avatar, quota}
 		return
 	}
-	_ = m.store.UpdateSiteAfterLogin(ctx, id, adapter, name, avatar, quota)
+	_ = m.store.UpdateSiteAfterLogin(ctx, m.ownerID(), id, adapter, name, avatar, quota)
 }
 
 // Store is the backend-neutral persistence contract used by this service.
@@ -2399,7 +2440,7 @@ type Store = store.Store
 // New constructs the service without I/O. NewManager additionally loads the
 // application's encrypted settings, keyring and local rules at startup.
 func New(st Store) *Manager {
-	m := &Manager{store: st, settings: model.DefaultSettings(), rules: adapters.EmptyRuleBook(),
+	m := &Manager{userID: 1, store: st, settings: model.DefaultSettings(), rules: adapters.EmptyRuleBook(),
 		siteLocks: map[int64]*sync.Mutex{}, clients: map[int64]*pooledClient{}, hostGates: map[string]*hostGate{},
 		modelSquareSettingsChanged: make(chan struct{}, 1)}
 	m.notifications = newNotificationService(m)

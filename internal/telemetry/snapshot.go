@@ -16,7 +16,7 @@ type Snapshot struct {
 }
 
 func Collect(ctx context.Context, st store.Store, settings model.Settings, uptimeDays int64) (Snapshot, error) {
-	sites, err := st.ListSites(ctx)
+	sites, err := st.ListSites(ctx, 1)
 	if err != nil {
 		return Snapshot{}, err
 	}

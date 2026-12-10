@@ -11,10 +11,10 @@ func TestCredentialBytesKeepSQLiteTextStorage(t *testing.T) {
 	site := testSite(t, st, "opaque")
 	password := []byte("v1:opaque-password")
 	session := []byte("v1:opaque-session")
-	if err := st.UpdateSitePassword(ctx, site.ID, password); err != nil {
+	if err := st.UpdateSitePassword(ctx, 1, site.ID, password); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveSession(ctx, site.ID, session, "Bearer"); err != nil {
+	if err := st.SaveSession(ctx, 1, site.ID, session, "Bearer"); err != nil {
 		t.Fatal(err)
 	}
 	var p, s, a string
@@ -24,17 +24,17 @@ func TestCredentialBytesKeepSQLiteTextStorage(t *testing.T) {
 	if p != "text" || s != "text" || a != "text" {
 		t.Fatalf("credential storage class changed: %s %s %s", p, s, a)
 	}
-	got, err := st.GetSite(ctx, site.ID)
+	got, err := st.GetSite(ctx, 1, site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got.PasswordEnc) != string(password) || string(got.SessionEnc) != string(session) || len(got.AccessToken) != 0 {
 		t.Fatal("opaque credentials changed")
 	}
-	if err := st.SaveSession(ctx, site.ID, nil, ""); err != nil {
+	if err := st.SaveSession(ctx, 1, site.ID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	got, err = st.GetSite(ctx, site.ID)
+	got, err = st.GetSite(ctx, 1, site.ID)
 	if err != nil || len(got.SessionEnc) != 0 {
 		t.Fatal("empty credential not preserved", err)
 	}

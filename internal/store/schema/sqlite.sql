@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS sites (
-    user_id BIGINT NOT NULL DEFAULT 1,
+    owner_id INTEGER NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL DEFAULT '',
     remark TEXT NOT NULL DEFAULT '',
@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS sites (
     meta_json TEXT NOT NULL DEFAULT '{}',
     UNIQUE(base_url, account)
 );
+CREATE INDEX IF NOT EXISTS idx_sites_owner ON sites(owner_id);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id INTEGER PRIMARY KEY,
+    json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS snapshots (
     user_id BIGINT NOT NULL DEFAULT 1,
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -13,7 +13,7 @@ import (
 
 var NowISO = store.NowISO
 
-func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error) {
+func (s *Store) CreateSite(ctx context.Context, userID int64, site *model.Site) (int64, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	now := NowISO()
@@ -22,11 +22,11 @@ func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error)
 	}
 	site.UpdatedAt = now
 	res, err := s.executor().ExecContext(ctx, `INSERT INTO sites(
-		name,remark,avatar,base_url,domain,adapter,account,password_enc,currency_rate,
+		owner_id,name,remark,avatar,base_url,domain,adapter,account,password_enc,currency_rate,
 		quota_per_unit,session_enc,access_token,token_type,use_proxy,status,last_error,checkin_enabled,
 		checked_in_today,last_checkin_date,created_at,updated_at,meta_json)
-		VALUES(?,?,?,?,?,?,?,CAST(? AS TEXT),?,?,CAST(? AS TEXT),CAST(? AS TEXT),?,?,?,?,?,?,?,?,?,?)`,
-		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
+		VALUES(?,?,?,?,?,?,?,?,CAST(? AS TEXT),?,?,CAST(? AS TEXT),CAST(? AS TEXT),?,?,?,?,?,?,?,?,?,?)`,
+		userID, site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
 		site.Account, nonNilBytes(site.PasswordEnc), site.CurrencyRate, site.QuotaPerUnit,
 		nonNilBytes(site.SessionEnc), nonNilBytes(site.AccessToken), site.TokenType, boolInt(site.UseProxy), site.Status, site.LastError,
 		boolInt(site.CheckinEnabled), boolInt(site.CheckedInToday), site.LastCheckinDay,
@@ -39,102 +39,102 @@ func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error)
 	return id, nil
 }
 
-func (s *Store) UpdateSite(ctx context.Context, site *model.Site) error {
+func (s *Store) UpdateSite(ctx context.Context, userID int64, site *model.Site) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	site.UpdatedAt = NowISO()
 	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET name=?,remark=?,avatar=?,base_url=?,domain=?,
 		adapter=?,account=?,password_enc=CAST(? AS TEXT),currency_rate=?,quota_per_unit=?,use_proxy=?,status=?,
 		last_error=?,session_enc=CAST(? AS TEXT),access_token=CAST(? AS TEXT),token_type=?,last_log_ts=?,
-		updated_at=?,meta_json=? WHERE id=?`,
+		updated_at=?,meta_json=? WHERE id=? AND owner_id=?`,
 		site.Name, site.Remark, site.Avatar, site.BaseURL, site.Domain, site.Adapter,
 		site.Account, nonNilBytes(site.PasswordEnc), site.CurrencyRate, site.QuotaPerUnit, boolInt(site.UseProxy),
 		site.Status, site.LastError, nonNilBytes(site.SessionEnc), nonNilBytes(site.AccessToken), site.TokenType,
-		site.LastLogTS, site.UpdatedAt, site.MetaJSON, site.ID)
+		site.LastLogTS, site.UpdatedAt, site.MetaJSON, site.ID, userID)
 	return err
 }
 
 // UpdateSitePublicMeta stores branding (name / avatar / quota unit) discovered
 // without any credentials, so a site that was never logged in still shows its
 // real name and icon instead of being dropped.
-func (s *Store) UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar string, quotaPerUnit float64) error {
+func (s *Store) UpdateSitePublicMeta(ctx context.Context, userID int64, id int64, name, avatar string, quotaPerUnit float64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET
 		name=CASE WHEN ?<>'' THEN ? ELSE name END,
 		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
 		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
-		updated_at=? WHERE id=?`,
-		name, name, avatar, avatar, quotaPerUnit, quotaPerUnit, NowISO(), id)
+		updated_at=? WHERE id=? AND owner_id=?`,
+		name, name, avatar, avatar, quotaPerUnit, quotaPerUnit, NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error {
+func (s *Store) UpdateSiteAdapter(ctx context.Context, userID int64, id int64, adapter string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET adapter=?, updated_at=? WHERE id=?`, adapter, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET adapter=?, updated_at=? WHERE id=? AND owner_id=?`, adapter, NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) UpdateSitePassword(ctx context.Context, id int64, passwordEnc []byte) error {
+func (s *Store) UpdateSitePassword(ctx context.Context, userID int64, id int64, passwordEnc []byte) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET password_enc=CAST(? AS TEXT), updated_at=? WHERE id=?`,
-		nonNilBytes(passwordEnc), NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET password_enc=CAST(? AS TEXT), updated_at=? WHERE id=? AND owner_id=?`,
+		nonNilBytes(passwordEnc), NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) SaveSession(ctx context.Context, id int64, sessionEnc []byte, tokenType string) error {
+func (s *Store) SaveSession(ctx context.Context, userID int64, id int64, sessionEnc []byte, tokenType string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	// Access tokens live inside the encrypted session blob. Keep the legacy
 	// access_token column empty instead of storing a plaintext copy.
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET session_enc=CAST(? AS TEXT), access_token='', token_type=?, updated_at=? WHERE id=?`,
-		nonNilBytes(sessionEnc), tokenType, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET session_enc=CAST(? AS TEXT), access_token='', token_type=?, updated_at=? WHERE id=? AND owner_id=?`,
+		nonNilBytes(sessionEnc), tokenType, NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
+func (s *Store) UpdateSiteAfterLogin(ctx context.Context, userID int64, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET adapter=?, name=CASE WHEN ?<>'' THEN ? ELSE name END,
 		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
 		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
-		last_login_at=?, status='active', last_error='', updated_at=? WHERE id=?`,
+		last_login_at=?, status='active', last_error='', updated_at=? WHERE id=? AND owner_id=?`,
 		adapter, name, name, avatar, avatar, quotaPerUnit, quotaPerUnit,
-		NowISO(), NowISO(), id)
+		NowISO(), NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) UpdateSiteSyncState(ctx context.Context, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
+func (s *Store) UpdateSiteSyncState(ctx context.Context, userID int64, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET status=?, last_error=?, checkin_enabled=?,
-		checked_in_today=?, last_checkin_date=?, last_sync_at=?, updated_at=? WHERE id=?`,
+		checked_in_today=?, last_checkin_date=?, last_sync_at=?, updated_at=? WHERE id=? AND owner_id=?`,
 		status, lastError, boolInt(checkinEnabled), boolInt(checkedIn), lastCheckinDay,
-		NowISO(), NowISO(), id)
+		NowISO(), NowISO(), id, userID)
 	return err
 }
 
 // UpdateSiteLastError leaves account status, log sync watermarks and checkin state intact.
-func (s *Store) UpdateSiteLastError(ctx context.Context, id int64, lastError string) error {
+func (s *Store) UpdateSiteLastError(ctx context.Context, userID int64, id int64, lastError string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET last_error=?, updated_at=? WHERE id=?`, lastError, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET last_error=?, updated_at=? WHERE id=? AND owner_id=?`, lastError, NowISO(), id, userID)
 	return err
 }
 
-func (s *Store) GetSite(ctx context.Context, id int64) (*model.Site, error) {
+func (s *Store) GetSite(ctx context.Context, userID int64, id int64) (*model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	row := s.executor().QueryRowContext(ctx, siteSelect+` WHERE id=?`, id)
+	row := s.executor().QueryRowContext(ctx, siteSelect+` WHERE id=? AND owner_id=?`, id, userID)
 	return scanSite(row)
 }
 
-func (s *Store) ListSites(ctx context.Context) ([]model.Site, error) {
+func (s *Store) ListSites(ctx context.Context, userID int64) ([]model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, siteSelect+` ORDER BY id ASC`)
+	rows, err := s.executor().QueryContext(ctx, siteSelect+` WHERE owner_id=? ORDER BY id ASC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (s *Store) ListSites(ctx context.Context) ([]model.Site, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) DeleteSite(ctx context.Context, id int64) error {
+func (s *Store) DeleteSite(ctx context.Context, userID int64, id int64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	tx, err := s.beginTx(ctx)
@@ -158,10 +158,10 @@ func (s *Store) DeleteSite(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_runs WHERE site_id=?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_runs WHERE site_id IN (SELECT id FROM sites WHERE id=? AND owner_id=?)`, id, userID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE id=?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE id=? AND owner_id=?`, id, userID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -188,7 +188,7 @@ func scanSite(row rowScanner) (*model.Site, error) {
 		&site.LastLoginAt, &site.LastSyncAt, &site.LastLogTS, &site.CreatedAt,
 		&site.UpdatedAt, &site.MetaJSON)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, sql.ErrNoRows
 	}
 	if err != nil {
 		return nil, err
@@ -200,10 +200,10 @@ func scanSite(row rowScanner) (*model.Site, error) {
 	return &site, nil
 }
 
-func (s *Store) SiteCountByStatus(ctx context.Context) (map[string]int, error) {
+func (s *Store) SiteCountByStatus(ctx context.Context, userID int64) (map[string]int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, `SELECT status,COUNT(*) FROM sites GROUP BY status`)
+	rows, err := s.executor().QueryContext(ctx, `SELECT status,COUNT(*) FROM sites WHERE owner_id=? GROUP BY status`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +220,10 @@ func (s *Store) SiteCountByStatus(ctx context.Context) (map[string]int, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) BackupSites(ctx context.Context) ([]map[string]any, error) {
+func (s *Store) BackupSites(ctx context.Context, userID int64) ([]map[string]any, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	sites, err := s.ListSites(ctx)
+	sites, err := s.ListSites(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

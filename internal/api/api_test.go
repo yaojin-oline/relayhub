@@ -130,7 +130,7 @@ func TestModelSquareIntervalSettingsRoundTrip(t *testing.T) {
 		if read["model_square_interval_minutes"] != float64(tc.want) || read["sync_interval_minutes"] != float64(17) {
 			t.Fatalf("input=%d settings=%+v", tc.input, read)
 		}
-		persisted, err := srv.mgr.Store().GetSettings(context.Background())
+		persisted, err := srv.mgr.Store().GetSettings(context.Background(), 1)
 		if err != nil || persisted.ModelSquareIntervalMinutes != tc.want {
 			t.Fatalf("settings not persisted: %+v %v", persisted, err)
 		}

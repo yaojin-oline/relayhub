@@ -228,5 +228,5 @@ func (s *Server) handleMultiUserToggle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "保存设置失败")
 		return
 	}
-	writeOK(w, s.publicSettings())
+	writeOK(w, s.publicSettings(r))
 }

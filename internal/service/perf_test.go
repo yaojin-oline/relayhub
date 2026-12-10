@@ -82,10 +82,10 @@ func TestPlazaPerfSummary_UpstreamAndUsageFallback(t *testing.T) {
 
 	s1 := &model.Site{Name: "主站", BaseURL: up1.URL, Domain: "site1.local", Adapter: "newapi", Account: "a", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active"}
 	s2 := &model.Site{Name: "备用站", BaseURL: up2.URL, Domain: "site2.local", Adapter: "newapi", Account: "b", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active"}
-	if _, err := st.CreateSite(context.Background(), s1); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, s1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSite(context.Background(), s2); err != nil {
+	if _, err := st.CreateSite(context.Background(), 1, s2); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ReplaceModels(context.Background(), s1.ID, []model.ModelPrice{{SiteID: s1.ID, ModelName: "[OpenAI]gpt-image-2.6", PerCallPrice: 0.0035, QuotaType: 1}}); err != nil {

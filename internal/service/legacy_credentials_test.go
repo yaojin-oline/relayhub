@@ -58,7 +58,7 @@ func TestLegacyDatabasePasswordStillLogsIn(t *testing.T) {
 	if err := m.LoginAndPrime(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	site, err := st.GetSite(ctx, 1)
+	site, err := st.GetSite(ctx, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,7 +36,7 @@ func (m *Manager) newModelSquareScheduler() *modelSquareScheduler {
 		},
 		jitter:    func() time.Duration { return time.Duration(200+rand.IntN(601)) * time.Millisecond },
 		timeout:   60 * time.Second,
-		listSites: m.store.ListSites,
+		listSites: func(ctx context.Context) ([]model.Site, error) { return m.store.ListSites(ctx, m.ownerID()) },
 		refresh:   m.refreshModelSquare,
 		setKV:     m.store.SetKV,
 		failures:  make(map[int64]modelSquareFailure),
