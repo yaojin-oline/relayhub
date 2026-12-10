@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 	"sync"
 	"testing"
 )
@@ -95,5 +96,44 @@ func testConcurrentUsageInserts(t *testing.T, open Opener) {
 	cost, err := st.SumCost(context.Background(), 1, "2026-12-09", "2026-12-09")
 	if err != nil || cost != workers*20 {
 		t.Fatalf("incomplete concurrent inserts: cost=%v err=%v", cost, err)
+	}
+}
+
+func testUsageBatchDeduplication(t *testing.T, open Opener) {
+	st := open(t)
+	ctx := context.Background()
+	site := testSite(t, st, "batch")
+	seed := model.UsageRecord{ExtID: "seed", RequestID: "existing", TS: 1, Day: "2026-12-09", Cost: 2}
+	if n, err := st.InsertUsage(ctx, 1, site.ID, []model.UsageRecord{seed}); err != nil || n != 1 {
+		t.Fatalf("seed=%d %v", n, err)
+	}
+	records := make([]model.UsageRecord, 4001)
+	for i := range records {
+		records[i] = model.UsageRecord{ExtID: fmt.Sprint(i), RequestID: fmt.Sprint(i), TS: int64(i), Day: "2026-12-10", Cost: 1}
+	}
+	duplicate := seed
+	duplicate.ExtID = "different-external-id"
+	duplicate.Day = "2026-12-10"
+	records = append(records, records[0], duplicate)
+	duplicate = records[0]
+	duplicate.ExtID = "same-fingerprint"
+	records = append(records, duplicate)
+	// Multiple COPY/INSERT calls in the same transaction must reuse staging safely.
+	if err := st.WithTx(ctx, func(tx store.Store) error {
+		n, err := tx.InsertUsage(ctx, 1, site.ID, records)
+		if err != nil || n != 4001 {
+			return fmt.Errorf("batch=%d: %w", n, err)
+		}
+		n, err = tx.InsertUsage(ctx, 1, site.ID, records)
+		if err != nil || n != 0 {
+			return fmt.Errorf("replay=%d: %w", n, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cost, err := st.SumCost(ctx, 1, "2026-12-09", "2026-12-10")
+	if err != nil || cost != 4003 {
+		t.Fatalf("cost=%v err=%v", cost, err)
 	}
 }

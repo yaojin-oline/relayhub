@@ -15,7 +15,7 @@ import (
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings','user_notify_binding','notify_challenge','notify_attempt_limit','notify_event','notify_delivery','notify_qq_reply') AND name <> 'idx_sites_owner' AND name NOT LIKE '%_user' ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings','user_notify_binding','notify_challenge','notify_attempt_limit','notify_event','notify_delivery','notify_qq_reply') AND NOT (type='index' AND (sql LIKE '%user_id%' OR sql LIKE '%owner_id%')) ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 			t.Fatal(err)
 		}
 		// Notification table changes are covered by TestNotificationUsersMigration.
-		// Ignore the intentional ownership columns when comparing legacy schema.
+		// Ignore the intentional ownership columns and scoped indexes when comparing legacy schema.
 		r[3] = strings.ReplaceAll(r[3], ", owner_id INTEGER NOT NULL DEFAULT 1", "")
 		r[3] = strings.ReplaceAll(r[3], ", user_id INTEGER NOT NULL DEFAULT 1", "")
 		out = append(out, r)
@@ -82,7 +82,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 7 {
+	if cipher != "v1:unchanged" || count != 1 || version != 8 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 	if site, err := st.GetSite(ctx, 1, 17); err != nil || site == nil || site.Account != "legacy" {
@@ -208,7 +208,7 @@ func TestNotificationUsersMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if strings.Contains(name, "0007_") {
+		if name >= "sqlite/0007_" {
 			continue
 		}
 		script, err := migrate.Files.ReadFile(name)

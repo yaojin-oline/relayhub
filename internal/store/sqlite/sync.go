@@ -47,7 +47,7 @@ func (s *Store) ListSyncRuns(ctx context.Context, userID int64, limit int) ([]mo
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.executor().QueryContext(ctx, `SELECT id,site_id,kind,status,message,started_at,COALESCE(finished_at,'')
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,site_id,kind,status,message,started_at,COALESCE(finished_at,'')
 		FROM sync_runs WHERE user_id=? ORDER BY id DESC LIMIT ?`, userID, limit)
 	if err != nil {
 		return nil, err

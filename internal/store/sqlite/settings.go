@@ -15,7 +15,7 @@ func (s *Store) GetSettings(ctx context.Context, userID int64) (model.Settings, 
 	defer cancel()
 	settings := model.DefaultSettings()
 	var raw string
-	err := s.executor().QueryRowContext(ctx, `SELECT json FROM user_settings WHERE user_id=?`, userID).Scan(&raw)
+	err := s.reader().QueryRowContext(ctx, `SELECT json FROM user_settings WHERE user_id=?`, userID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return settings, s.SaveSettings(ctx, userID, settings)
 	}
@@ -88,7 +88,7 @@ func (s *Store) GetKV(ctx context.Context, key string) (string, bool) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var value string
-	err := s.executor().QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&value)
+	err := s.reader().QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&value)
 	if err != nil {
 		return "", false
 	}

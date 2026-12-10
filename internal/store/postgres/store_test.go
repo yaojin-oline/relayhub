@@ -214,3 +214,18 @@ func TestNotificationDeliveryFailureRollsBackEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLongQueryInterrupted(t *testing.T) {
+	st := testStore(t)
+	st.queryTimeout = 20 * time.Millisecond
+	ctx, cancel := st.operationContext(context.Background())
+	defer cancel()
+	started := time.Now()
+	_, err := st.db.ExecContext(ctx, `SELECT pg_sleep(30)`)
+	if ctx.Err() != context.DeadlineExceeded || err == nil || time.Since(started) > time.Second {
+		t.Fatalf("long query not interrupted: %v, context=%v, elapsed=%v", err, ctx.Err(), time.Since(started))
+	}
+	if _, err := st.ListSites(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+}

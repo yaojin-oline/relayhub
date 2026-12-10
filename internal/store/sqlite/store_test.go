@@ -155,3 +155,39 @@ func TestDomainOfHandlesIPv6AndPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestScopedQueriesUseIndexes(t *testing.T) {
+	st := testStore(t)
+	for _, tc := range []struct {
+		name, query, index string
+		ordered            bool
+	}{
+		{"logs", `SELECT id FROM usage_records WHERE user_id=1 ORDER BY ts DESC,id DESC LIMIT 50`, "idx_usage_user_order", true},
+		{"site_logs", `SELECT id FROM usage_records WHERE user_id=1 AND site_id=1 ORDER BY ts DESC,id DESC LIMIT 50`, "idx_usage_user_site_order", true},
+		{"fingerprint", `SELECT 1 FROM usage_records WHERE user_id=1 AND site_id=1 AND request_id<>'' AND request_id='req' AND ts=1 AND model='gpt' AND quota=1 AND prompt_tokens=1 AND completion_tokens=1`, "idx_usage_user_fingerprint", false},
+		{"notification_dedupe", `SELECT count(*) FROM notify_event WHERE user_id=1 AND level='warning' AND category='quota' AND site_id=1 AND created_at>1`, "idx_notify_user_dedupe", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := st.reader().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var plan string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				plan += detail
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(plan, tc.index) || (tc.ordered && strings.Contains(plan, "TEMP B-TREE")) {
+				t.Fatalf("inefficient query plan: %s", plan)
+			}
+		})
+	}
+}

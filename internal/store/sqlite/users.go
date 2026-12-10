@@ -56,20 +56,20 @@ func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role str
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*model.User, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,created_at FROM users WHERE username=?`, username))
+	return scanUser(s.reader().QueryRowContext(ctx, `SELECT id,username,password_hash,role,created_at FROM users WHERE username=?`, username))
 }
 
 func (s *Store) GetUser(ctx context.Context, id int64) (*model.User, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,created_at FROM users WHERE id=?`, id))
+	return scanUser(s.reader().QueryRowContext(ctx, `SELECT id,username,password_hash,role,created_at FROM users WHERE id=?`, id))
 }
 
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var count int
-	if err := s.executor().QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+	if err := s.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
 		return 0, fmt.Errorf("统计用户: %w", err)
 	}
 	return count, nil

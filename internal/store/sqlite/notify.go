@@ -161,7 +161,7 @@ func (s *Store) VerifyNotifyCode(ctx context.Context, channel, id, code, address
 func (s *Store) NotifyBindings(ctx context.Context, userID int64) ([]model.NotifyBinding, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, `SELECT user_id,channel,address,verified_at,created_at FROM user_notify_binding WHERE user_id=?`, userID)
+	rows, err := s.reader().QueryContext(ctx, `SELECT user_id,channel,address,verified_at,created_at FROM user_notify_binding WHERE user_id=?`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ type NotifyDelivery = store.NotifyDelivery
 func (s *Store) DueNotifications(ctx context.Context, now time.Time) ([]NotifyDelivery, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, `SELECT d.user_id,d.id,e.id,e.user_id,e.site_id,e.payload,d.channel,d.address,d.group_id,d.attempts,d.reply_id,d.reply_seq FROM notify_delivery d JOIN notify_event e ON e.id=d.event_id AND e.user_id=d.user_id WHERE d.status='pending' AND d.next_attempt<=? ORDER BY d.id LIMIT 64`, now.Unix())
+	rows, err := s.reader().QueryContext(ctx, `SELECT d.user_id,d.id,e.id,e.user_id,e.site_id,e.payload,d.channel,d.address,d.group_id,d.attempts,d.reply_id,d.reply_seq FROM notify_delivery d JOIN notify_event e ON e.id=d.event_id AND e.user_id=d.user_id WHERE d.status='pending' AND d.next_attempt<=? ORDER BY d.id LIMIT 64`, now.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +318,7 @@ func (s *Store) DeliveryStillBound(ctx context.Context, userID int64, d NotifyDe
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var n int
-	err := s.executor().QueryRowContext(ctx, `SELECT count(*) FROM user_notify_binding b JOIN notify_delivery d ON d.channel=b.channel AND d.address=b.address AND d.group_id=b.group_id AND d.binding_at=b.verified_at JOIN notify_event e ON e.id=d.event_id AND e.user_id=b.user_id AND e.user_id=d.user_id WHERE d.id=? AND d.user_id=?`, d.ID, userID).Scan(&n)
+	err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM user_notify_binding b JOIN notify_delivery d ON d.channel=b.channel AND d.address=b.address AND d.group_id=b.group_id AND d.binding_at=b.verified_at JOIN notify_event e ON e.id=d.event_id AND e.user_id=b.user_id AND e.user_id=d.user_id WHERE d.id=? AND d.user_id=?`, d.ID, userID).Scan(&n)
 	return n > 0, err
 }
 

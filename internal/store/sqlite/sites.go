@@ -127,14 +127,14 @@ func (s *Store) UpdateSiteLastError(ctx context.Context, userID int64, id int64,
 func (s *Store) GetSite(ctx context.Context, userID int64, id int64) (*model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	row := s.executor().QueryRowContext(ctx, siteSelect+` WHERE id=? AND owner_id=?`, id, userID)
+	row := s.reader().QueryRowContext(ctx, siteSelect+` WHERE id=? AND owner_id=?`, id, userID)
 	return scanSite(row)
 }
 
 func (s *Store) ListSites(ctx context.Context, userID int64) ([]model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, siteSelect+` WHERE owner_id=? ORDER BY id ASC`, userID)
+	rows, err := s.reader().QueryContext(ctx, siteSelect+` WHERE owner_id=? ORDER BY id ASC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func scanSite(row rowScanner) (*model.Site, error) {
 func (s *Store) SiteCountByStatus(ctx context.Context, userID int64) (map[string]int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, `SELECT status,COUNT(*) FROM sites WHERE owner_id=? GROUP BY status`, userID)
+	rows, err := s.reader().QueryContext(ctx, `SELECT status,COUNT(*) FROM sites WHERE owner_id=? GROUP BY status`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func (s *Store) DebugCounts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
 	for _, table := range []string{"sites", "snapshots", "usage_records", "models", "sync_runs"} {
 		var n int
-		if err := s.executor().QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&n); err != nil {
+		if err := s.reader().QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[table] = n

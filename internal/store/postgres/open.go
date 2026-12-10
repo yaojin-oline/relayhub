@@ -19,6 +19,7 @@ import (
 type Store struct {
 	db              *sql.DB
 	tx              *sql.Tx
+	rawConn         *sql.Conn
 	queryTimeout    time.Duration
 	passwordTempDir string
 }
@@ -62,9 +63,9 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 			}
 		}
 	}()
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(2)
-	db.SetConnMaxLifetime(time.Hour)
+	db.SetMaxOpenConns(16)
+	db.SetMaxIdleConns(4)
+	db.SetConnMaxLifetime(30 * time.Minute)
 	if err := db.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("connect postgres: %w", err)
 	}

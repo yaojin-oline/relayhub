@@ -217,10 +217,7 @@ CREATE TABLE IF NOT EXISTS notify_qq_reply (
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_ts_user ON snapshots(user_id, site_id, ts);
 CREATE INDEX IF NOT EXISTS idx_snapshots_site_id_user ON snapshots(user_id, site_id, id);
 CREATE INDEX IF NOT EXISTS idx_snapshots_ts_user ON snapshots(user_id, ts);
-CREATE INDEX IF NOT EXISTS idx_usage_site_ts_user ON usage_records(user_id, site_id, ts);
 CREATE INDEX IF NOT EXISTS idx_usage_site_day_user ON usage_records(user_id, site_id, day);
-CREATE INDEX IF NOT EXISTS idx_usage_ts_user ON usage_records(user_id, ts);
-CREATE INDEX IF NOT EXISTS idx_usage_site_req_user ON usage_records(user_id, site_id, request_id);
 CREATE INDEX IF NOT EXISTS idx_usage_day_user ON usage_records(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_usage_model_user ON usage_records(user_id, model);
 CREATE INDEX IF NOT EXISTS idx_daily_day_user ON daily_stats(user_id, day);
@@ -231,7 +228,7 @@ CREATE INDEX IF NOT EXISTS idx_sync_runs_started_user ON sync_runs(user_id, star
 CREATE INDEX IF NOT EXISTS idx_sync_runs_site_user ON sync_runs(user_id, site_id);
 CREATE INDEX IF NOT EXISTS idx_sync_runs_id_user ON sync_runs(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_notify_pending_user ON notify_delivery(user_id, status,next_attempt);
-CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(user_id, base_url, account);
+CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(owner_id, base_url, account);
 CREATE INDEX IF NOT EXISTS idx_log_cursors_user ON log_cursors(user_id, site_id);
 CREATE INDEX IF NOT EXISTS idx_settings_user ON settings(user_id, key);
 CREATE INDEX IF NOT EXISTS idx_profile_days_user ON profile_days(user_id, day);
@@ -250,3 +247,18 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 );
 CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
 CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires_at);
+
+-- Composite indexes for scoped filters and stable pagination.
+CREATE INDEX IF NOT EXISTS idx_sites_owner_id ON sites(owner_id, id);
+CREATE INDEX IF NOT EXISTS idx_sites_owner_status ON sites(owner_id, status);
+CREATE INDEX IF NOT EXISTS idx_usage_user_order ON usage_records(user_id, ts DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_usage_user_site_order ON usage_records(user_id, site_id, ts DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_usage_user_fingerprint ON usage_records(user_id, site_id, request_id, ts, model, quota, prompt_tokens, completion_tokens) WHERE request_id<>'';
+CREATE INDEX IF NOT EXISTS idx_notify_user_dedupe ON notify_event(user_id, level, category, site_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notify_user_channel_status ON notify_delivery(user_id, channel, status);
+-- Global delivery dispatch deliberately spans users (idx_notify_pending).
+CREATE INDEX IF NOT EXISTS idx_models_user_name ON models(user_id, model_name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS auth_sessions_expiry_value ON auth_sessions(julianday(expires_at));
+DROP INDEX IF EXISTS idx_usage_ts_user;
+DROP INDEX IF EXISTS idx_usage_site_ts_user;
+DROP INDEX IF EXISTS idx_usage_site_req_user;

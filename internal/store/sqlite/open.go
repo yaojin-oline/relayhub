@@ -17,6 +17,7 @@ import (
 
 type Store struct {
 	db              *sql.DB
+	readDB          *sql.DB
 	tx              *sql.Tx
 	queryTimeout    time.Duration
 	maintenance     *maintenance
@@ -75,8 +76,8 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 			_ = db.Close()
 		}
 	}()
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(2)
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(time.Hour)
 	if path == ":memory:" {
 		// Each :memory: connection owns a separate database; retain one connection.
@@ -140,6 +141,25 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if path != ":memory:" {
+		readDB, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
+		if err != nil {
+			return nil, err
+		}
+		s.readDB = readDB
+		defer func() {
+			if !ready {
+				_ = readDB.Close()
+			}
+		}()
+		// WAL permits readers to proceed while the single writer commits.
+		readDB.SetMaxOpenConns(4)
+		readDB.SetMaxIdleConns(4)
+		readDB.SetConnMaxLifetime(time.Hour)
+		if err := readDB.PingContext(ctx); err != nil {
+			return nil, err
+		}
+	}
 	s.startMaintenance(ctx, options)
 	ready = true
 	return s, nil
@@ -183,11 +203,18 @@ func (s *Store) Close(ctx context.Context) error {
 		defer os.RemoveAll(s.passwordTempDir)
 	}
 	if s.maintenance == nil {
-		return s.db.Close()
+		return errors.Join(s.closeReaders(), s.db.Close())
 	}
 	state := s.maintenance
-	state.closeOnce.Do(func() { state.cancel(); <-state.done; state.closeErr = s.db.Close() })
+	state.closeOnce.Do(func() { state.cancel(); <-state.done; state.closeErr = errors.Join(s.closeReaders(), s.db.Close()) })
 	return state.closeErr
+}
+
+func (s *Store) closeReaders() error {
+	if s.readDB != nil {
+		return s.readDB.Close()
+	}
+	return nil
 }
 
 func init() {

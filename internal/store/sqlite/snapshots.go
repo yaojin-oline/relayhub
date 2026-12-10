@@ -58,13 +58,13 @@ func (s *Store) latestSnapshots(ctx context.Context, userID int64, single bool, 
 		s.request_count,s.checkin_enabled,s.checked_in_today,s.raw_json`
 	query := `SELECT ` + columns + ` FROM snapshots s
 		JOIN sites t ON s.id=(SELECT id FROM snapshots WHERE user_id=? AND site_id=t.id ORDER BY id DESC LIMIT 1)
-		WHERE s.user_id=?`
-	args := []any{userID, userID}
+		WHERE t.owner_id=? AND s.user_id=?`
+	args := []any{userID, userID, userID}
 	if single {
 		query = `SELECT ` + columns + ` FROM snapshots s WHERE s.user_id=? AND s.site_id=? ORDER BY s.id DESC LIMIT 1`
 		args = []any{userID, siteID}
 	}
-	rows, err := s.executor().QueryContext(ctx, query, args...)
+	rows, err := s.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

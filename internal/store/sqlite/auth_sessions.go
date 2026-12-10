@@ -18,7 +18,7 @@ func (s *Store) GetAuthSession(ctx context.Context, id string) (int64, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var userID int64
-	err := s.executor().QueryRowContext(ctx, `SELECT user_id FROM auth_sessions WHERE id=? AND julianday(expires_at)>julianday('now')`, id).Scan(&userID)
+	err := s.reader().QueryRowContext(ctx, `SELECT user_id FROM auth_sessions WHERE id=? AND julianday(expires_at)>julianday('now')`, id).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

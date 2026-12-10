@@ -17,7 +17,10 @@ store must also share the credential encryption key from that data directory.
 
 ISO8601 timestamps and encrypted v1 credentials retain their TEXT representation;
 Unix-second fields remain BIGINT. Inserts that return an identifier use
-`RETURNING id`. Transactions use savepoints for nested operations. A transaction
+`RETURNING id`. Transactions use savepoints for nested operations. Usage batches use pgx
+`CopyFrom` on the transaction's pinned connection, then merge a temporary table
+with external-ID and request-fingerprint deduplication. The connection pool
+allows 16 open connections, keeps 4 idle, and retires connections after 30 minutes. A transaction
 advisory lock scoped to the database and schema serializes transactional batches,
 including usage deduplication, daily summaries, notification quotas and password
 initialization, across instances. Readers and individual SQL writes can proceed

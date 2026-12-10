@@ -28,6 +28,7 @@ func Run(t *testing.T, open Opener) {
 		{"WithTxPanicRollback", testWithTxPanicRollback},
 		{"LatestSnapshotsAndStableLogPagination", testLatestSnapshotsAndStableLogPagination},
 		{"ConcurrentUsageInserts", testConcurrentUsageInserts},
+		{"UsageBatchDeduplication", testUsageBatchDeduplication},
 
 		{"UsersAndAuthSessions", testUsersAndAuthSessions},
 		{"SiteLifecycleAndCredentials", testSiteLifecycleAndCredentials},

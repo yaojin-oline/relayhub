@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"relayhub/internal/store"
 	"sync/atomic"
+	"time"
 )
 
 type executor interface {
@@ -23,13 +24,25 @@ func (s *Store) executor() executor {
 	return s.db
 }
 
+// Reads use a separate WAL pool unless they belong to a write transaction.
+func (s *Store) reader() executor {
+	if s.tx != nil {
+		return s.tx
+	}
+	if s.readDB != nil {
+		return s.readDB
+	}
+	return s.db
+}
+
 // transaction owns either the write transaction or a savepoint inside it.
 // Nested store methods must never commit or roll back the caller's transaction.
 type transaction struct {
 	*sql.Tx
-	name string
-	ctx  context.Context
-	done bool
+	name    string
+	ctx     context.Context
+	timeout time.Duration
+	done    bool
 }
 
 var savepointID atomic.Uint64
@@ -40,13 +53,13 @@ func (s *Store) beginTx(ctx context.Context) (*transaction, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &transaction{Tx: tx, ctx: ctx}, nil
+		return &transaction{Tx: tx, ctx: ctx, timeout: s.timeout()}, nil
 	}
 	name := fmt.Sprintf("store_%d", savepointID.Add(1))
 	if _, err := s.tx.ExecContext(ctx, "SAVEPOINT "+name); err != nil {
 		return nil, err
 	}
-	return &transaction{Tx: s.tx, name: name, ctx: ctx}, nil
+	return &transaction{Tx: s.tx, name: name, ctx: ctx, timeout: s.timeout()}, nil
 }
 func (t *transaction) Commit() error {
 	if t.done {
@@ -67,7 +80,8 @@ func (t *transaction) Rollback() error {
 	if t.name == "" {
 		return t.Tx.Rollback()
 	}
-	ctx := context.WithoutCancel(t.ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.ctx), t.timeout)
+	defer cancel()
 	_, err := t.Tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+t.name)
 	_, releaseErr := t.Tx.ExecContext(ctx, "RELEASE SAVEPOINT "+t.name)
 	return errors.Join(err, releaseErr)

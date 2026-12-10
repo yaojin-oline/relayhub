@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"relayhub/internal/store"
 	"sync/atomic"
+	"time"
 )
 
 type executor interface {
@@ -27,30 +28,38 @@ func (s *Store) executor() executor {
 // Nested store methods must never commit or roll back the caller's transaction.
 type transaction struct {
 	*sql.Tx
-	name string
-	ctx  context.Context
-	done bool
+	name    string
+	ctx     context.Context
+	conn    *sql.Conn
+	timeout time.Duration
+	done    bool
 }
 
 var savepointID atomic.Uint64
 
 func (s *Store) beginTx(ctx context.Context) (*transaction, error) {
 	if s.tx == nil {
-		tx, err := s.db.BeginTx(ctx, nil)
+		conn, err := s.db.Conn(ctx)
 		if err != nil {
+			return nil, err
+		}
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			_ = conn.Close()
 			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, transactionLock); err != nil {
 			_ = tx.Rollback()
+			_ = conn.Close()
 			return nil, err
 		}
-		return &transaction{Tx: tx, ctx: ctx}, nil
+		return &transaction{Tx: tx, ctx: ctx, conn: conn, timeout: s.timeout()}, nil
 	}
 	name := fmt.Sprintf("store_%d", savepointID.Add(1))
 	if _, err := s.tx.ExecContext(ctx, "SAVEPOINT "+name); err != nil {
 		return nil, err
 	}
-	return &transaction{Tx: s.tx, name: name, ctx: ctx}, nil
+	return &transaction{Tx: s.tx, name: name, ctx: ctx, conn: s.rawConn, timeout: s.timeout()}, nil
 }
 func (t *transaction) Commit() error {
 	if t.done {
@@ -58,6 +67,7 @@ func (t *transaction) Commit() error {
 	}
 	t.done = true
 	if t.name == "" {
+		defer t.conn.Close()
 		return t.Tx.Commit()
 	}
 	_, err := t.Tx.ExecContext(t.ctx, "RELEASE SAVEPOINT "+t.name)
@@ -69,9 +79,11 @@ func (t *transaction) Rollback() error {
 	}
 	t.done = true
 	if t.name == "" {
+		defer t.conn.Close()
 		return t.Tx.Rollback()
 	}
-	ctx := context.WithoutCancel(t.ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.ctx), t.timeout)
+	defer cancel()
 	_, err := t.Tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+t.name)
 	_, releaseErr := t.Tx.ExecContext(ctx, "RELEASE SAVEPOINT "+t.name)
 	return errors.Join(err, releaseErr)
@@ -89,6 +101,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(store.Store) error) error {
 	defer tx.Rollback()
 	child := *s
 	child.tx = tx.Tx
+	child.rawConn = tx.conn
 	if err := fn(&child); err != nil {
 		return err
 	}

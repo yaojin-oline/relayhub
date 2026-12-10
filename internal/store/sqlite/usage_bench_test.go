@@ -1,13 +1,14 @@
 package sqlite
 
-import "context"
-
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
 
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 )
 
 // Simulates a small incremental sync after importing history for many sites.
@@ -73,3 +74,45 @@ func BenchmarkUsageDayAggregation(b *testing.B) {
 		}
 	}
 }
+
+// Measures sync-sized batches including request-ID deduplication and daily stats.
+func BenchmarkInsertUsageBatch(b *testing.B) {
+	for _, size := range []int{100, 1000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			ctx := context.Background()
+			st, err := Open(ctx, Options{Path: filepath.Join(b.TempDir(), "bench.db")})
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer st.Close(ctx)
+			site := &model.Site{BaseURL: "https://example.com", Account: "batch", CurrencyRate: 1, Status: "active"}
+			if _, err := st.CreateSite(ctx, 1, site); err != nil {
+				b.Fatal(err)
+			}
+			records := make([]model.UsageRecord, size)
+			for i := range records {
+				records[i] = model.UsageRecord{ExtID: fmt.Sprint(i), RequestID: fmt.Sprint(i), TS: int64(i), Day: "2026-11-01", Cost: 1, RawJSON: "{}"}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				// A savepoint rollback keeps the data set identical between iterations.
+				err := st.WithTx(ctx, func(tx store.Store) error {
+					n, err := tx.InsertUsage(ctx, 1, site.ID, records)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if n != size {
+						b.Fatalf("inserted %d, want %d", n, size)
+					}
+					return errBenchmarkRollback
+				})
+				if !errors.Is(err, errBenchmarkRollback) {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+var errBenchmarkRollback = errors.New("benchmark rollback")

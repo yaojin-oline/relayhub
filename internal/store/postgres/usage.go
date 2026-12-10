@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"relayhub/internal/model"
+	"relayhub/internal/store"
 	"strings"
 )
 
@@ -134,59 +137,54 @@ func (s *Store) InsertUsage(ctx context.Context, userID int64, siteID int64, rec
 	if err := requireSiteOwner(ctx, tx, userID, siteID); err != nil {
 		return 0, err
 	}
-	reqDupStmt, err := tx.PrepareContext(ctx, `SELECT EXISTS(
-		SELECT 1 FROM usage_records
-		WHERE user_id=$1 AND site_id=$2 AND request_id=$3 AND ts=$4 AND model=$5 AND quota=$6 AND prompt_tokens=$7 AND completion_tokens=$8
-		LIMIT 1
-	)`)
+	// COPY cannot ignore conflicts. Stage on the transaction's pinned connection,
+	// then merge with the same external-ID and request-fingerprint rules as SQLite.
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS usage_incoming (
+		LIKE usage_records INCLUDING DEFAULTS INCLUDING IDENTITY) ON COMMIT DROP;
+		TRUNCATE pg_temp.usage_incoming`); err != nil {
+		return 0, err
+	}
+	records = store.UniqueUsage(records)
+	err = tx.conn.Raw(func(raw any) error {
+		conn := raw.(*stdlib.Conn).Conn()
+		_, err := conn.CopyFrom(ctx, pgx.Identifier{"pg_temp", "usage_incoming"},
+			[]string{"user_id", "site_id", "ext_id", "ts", "day", "model", "quota", "cost", "prompt_tokens", "completion_tokens", "token_name", "request_id", "raw_json"},
+			pgx.CopyFromSlice(len(records), func(i int) ([]any, error) {
+				r := records[i]
+				return []any{userID, siteID, r.ExtID, r.TS, r.Day, r.Model, r.Quota, r.Cost,
+					r.PromptTokens, r.CompletionTokens, r.TokenName, r.RequestID, r.RawJSON}, nil
+			}))
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	defer reqDupStmt.Close()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO usage_records(
-		user_id,site_id,ext_id,ts,day,model,quota,cost,prompt_tokens,completion_tokens,
-		token_name,request_id,raw_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(site_id,ext_id) DO NOTHING`)
+	rows, err := tx.QueryContext(ctx, `INSERT INTO usage_records(
+		user_id,site_id,ext_id,ts,day,model,quota,cost,prompt_tokens,completion_tokens,token_name,request_id,raw_json)
+		SELECT user_id,site_id,ext_id,ts,day,model,quota,cost,prompt_tokens,completion_tokens,token_name,request_id,raw_json
+		FROM pg_temp.usage_incoming i WHERE i.request_id='' OR NOT EXISTS (
+			SELECT 1 FROM usage_records u WHERE u.user_id=i.user_id AND u.site_id=i.site_id
+			AND u.request_id<>'' AND u.request_id=i.request_id AND u.ts=i.ts AND u.model=i.model AND u.quota=i.quota
+			AND u.prompt_tokens=i.prompt_tokens AND u.completion_tokens=i.completion_tokens)
+		ORDER BY i.id ON CONFLICT(site_id,ext_id) DO NOTHING RETURNING day`)
 	if err != nil {
 		return 0, err
 	}
-	defer stmt.Close()
-	type fpKey struct {
-		reqID, model             string
-		ts, promptToks, compToks int64
-		quota                    float64
-	}
-	seenExt := make(map[string]struct{}, len(records))
-	seenFP := make(map[fpKey]struct{}, len(records))
 	inserted := 0
 	affectedDays := map[string]bool{}
-	for _, r := range records {
-		if _, dup := seenExt[r.ExtID]; dup {
-			continue
-		}
-		seenExt[r.ExtID] = struct{}{}
-		if r.RequestID != "" {
-			k := fpKey{r.RequestID, r.Model, r.TS, r.PromptTokens, r.CompletionTokens, r.Quota}
-			if _, dup := seenFP[k]; dup {
-				continue
-			}
-			seenFP[k] = struct{}{}
-			var exists bool
-			if err := reqDupStmt.QueryRowContext(ctx, userID, siteID, r.RequestID, r.TS, r.Model, r.Quota, r.PromptTokens, r.CompletionTokens).Scan(&exists); err != nil {
-				return 0, err
-			}
-			if exists {
-				continue
-			}
-		}
-		res, err := stmt.ExecContext(ctx, userID, siteID, r.ExtID, r.TS, r.Day, r.Model, r.Quota, r.Cost,
-			r.PromptTokens, r.CompletionTokens, r.TokenName, r.RequestID, r.RawJSON)
-		if err != nil {
+	for rows.Next() {
+		var day string
+		if err := rows.Scan(&day); err != nil {
+			rows.Close()
 			return 0, err
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			inserted++
-			affectedDays[r.Day] = true
-		}
+		inserted++
+		affectedDays[day] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, err
 	}
 	for day := range affectedDays {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM daily_stats WHERE user_id=$1 AND site_id=$2 AND day=$3`, userID, siteID, day); err != nil {
