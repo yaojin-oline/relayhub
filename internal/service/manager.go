@@ -1027,7 +1027,9 @@ func (m *Manager) persistSession(ctx context.Context, site *model.Site, adapter 
 	if err != nil {
 		return
 	}
-	_ = m.store.SaveSession(ctx, site.ID, enc, site.TokenType)
+	if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); !ok || !meta.ready {
+		_ = m.store.SaveSession(ctx, site.ID, enc, site.TokenType)
+	}
 	site.SessionEnc = enc
 }
 
@@ -1087,7 +1089,7 @@ func (m *Manager) loginWithPasswordAndSeed(ctx context.Context, site *model.Site
 			if result.QuotaPerUnit > 0 {
 				site.QuotaPerUnit = result.QuotaPerUnit
 			}
-			_ = m.store.UpdateSiteAfterLogin(ctx, site.ID, result.Adapter, result.SiteName, result.SiteAvatar, result.QuotaPerUnit)
+			m.saveLoginMeta(ctx, site.ID, result.Adapter, result.SiteName, result.SiteAvatar, result.QuotaPerUnit)
 			m.persistSession(ctx, site, adapter)
 			return adapter, result, nil
 		}
@@ -1124,7 +1126,9 @@ func (m *Manager) loginAndPrimeWithOptions(ctx context.Context, id int64, opts l
 
 // loginAndPrimeLocked requires the caller to hold the site's lock.
 func (m *Manager) loginAndPrimeLocked(ctx context.Context, id int64, opts loginPrimeOptions) (retErr error) {
+	ctx = context.WithValue(ctx, loginMetaKey{}, &loginMeta{})
 	runID, _ := m.store.StartSyncRun(ctx, "login", &id)
+	ctx = context.WithValue(ctx, syncRunKey{}, runID)
 	defer func() { finishRun(ctx, m.store, runID, retErr) }()
 
 	start := time.Now()
@@ -1234,7 +1238,7 @@ func (m *Manager) recordSessionLoginMeta(ctx context.Context, site *model.Site, 
 	if quotaPerUnit > 0 {
 		site.QuotaPerUnit = quotaPerUnit
 	}
-	_ = m.store.UpdateSiteAfterLogin(ctx, site.ID, site.Adapter, name, avatar, quotaPerUnit)
+	m.saveLoginMeta(ctx, site.ID, site.Adapter, name, avatar, quotaPerUnit)
 }
 
 func (m *Manager) SyncSite(ctx context.Context, id int64, opts SyncOptions) (result *SyncResult, retErr error) {
@@ -1248,7 +1252,9 @@ func (m *Manager) SyncSite(ctx context.Context, id int64, opts SyncOptions) (res
 
 // syncSiteLocked requires the caller to hold the site's lock.
 func (m *Manager) syncSiteLocked(ctx context.Context, id int64, opts SyncOptions) (result *SyncResult, retErr error) {
+	ctx = context.WithValue(ctx, loginMetaKey{}, &loginMeta{})
 	runID, _ := m.store.StartSyncRun(ctx, "sync", &id)
+	ctx = context.WithValue(ctx, syncRunKey{}, runID)
 	defer func() { finishRun(ctx, m.store, runID, retErr) }()
 	site, err := m.store.GetSite(ctx, id)
 	if err != nil {
@@ -1505,16 +1511,35 @@ func (m *Manager) collectWithOverview(ctx context.Context, site *model.Site, ada
 		CheckedInToday: checkedIn,
 		RawJSON:        "{}",
 	}
-	if err := m.store.InsertSnapshot(ctx, snap); err != nil {
-		return result, fmt.Errorf("保存站点 %d 的同步快照: %w", site.ID, err)
-	}
-
 	status := "active"
 	lastError := strings.Join(warnings, "；")
-	if err := m.store.UpdateSiteSyncState(ctx, site.ID, status, lastError, checkinEnabled, checkedIn, lastCheckinDay); err != nil {
-		return result, fmt.Errorf("更新站点 %d 的同步状态: %w", site.ID, err)
+	session, sessionErr := adapter.ExportSession()
+	var sessionEnc string
+	if sessionErr == nil && session != "" {
+		sessionEnc, sessionErr = m.keyring.Encrypt(session)
 	}
-	m.persistSession(ctx, site, adapter)
+	if err := m.store.WithTx(ctx, func(tx *store.Store) error {
+		if err := tx.InsertSnapshot(ctx, snap); err != nil {
+			return fmt.Errorf("保存站点 %d 的同步快照: %w", site.ID, err)
+		}
+		if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); ok && meta.ready {
+			if err := tx.UpdateSiteAfterLogin(ctx, site.ID, meta.adapter, meta.name, meta.avatar, meta.quota); err != nil {
+				return err
+			}
+		}
+		if err := tx.UpdateSiteSyncState(ctx, site.ID, status, lastError, checkinEnabled, checkedIn, lastCheckinDay); err != nil {
+			return fmt.Errorf("更新站点 %d 的同步状态: %w", site.ID, err)
+		}
+		if sessionErr == nil && sessionEnc != "" {
+			return tx.SaveSession(ctx, site.ID, sessionEnc, site.TokenType)
+		}
+		return nil
+	}); err != nil {
+		return result, err
+	}
+	if sessionErr == nil && sessionEnc != "" {
+		site.SessionEnc = sessionEnc
+	}
 	result.OK = true
 	result.Message = lastError
 	return result, nil
@@ -1750,14 +1775,51 @@ func logSiteSyncSummary(site *model.Site, res *SyncResult, err error) {
 		formatLogRange(res.RangeStart, res.RangeEnd), res.PendingSlices, res.DurationMS)
 }
 
-func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter adapters.Adapter, opts SyncOptions, settings model.Settings, rate float64) (*logSyncStats, error) {
-	stats := &logSyncStats{}
+func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter adapters.Adapter, opts SyncOptions, settings model.Settings, rate float64) (stats *logSyncStats, retErr error) {
+	stats = &logSyncStats{}
 	cursor, err := m.store.GetLogCursor(ctx, site.ID)
 	if err != nil {
 		return stats, fmt.Errorf("读取站点 %d 的日志游标: %w", site.ID, err)
 	}
+	var pending []model.UsageRecord
+	dirty := false
+	// Fetch outside the write transaction. Persist the bounded round together,
+	// including partial results and the continuation cursor when fetching fails.
+	defer func() {
+		if !dirty && len(pending) == 0 {
+			return
+		}
+		inserted := 0
+		err := m.store.WithTx(ctx, func(tx *store.Store) error {
+			var err error
+			inserted, err = tx.InsertUsage(ctx, site.ID, pending)
+			if err != nil {
+				return err
+			}
+			if err = tx.SaveLogCursor(ctx, cursor); err != nil {
+				return err
+			}
+			if runID, ok := ctx.Value(syncRunKey{}).(int64); ok && runID > 0 {
+				status, message := "success", ""
+				if retErr != nil {
+					status, message = "error", retErr.Error()
+				}
+				return tx.FinishSyncRun(ctx, runID, status, message)
+			}
+			return nil
+		})
+		if err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("保存站点 %d 的日志批次: %w", site.ID, err))
+			return
+		}
+		stats.EntriesInserted += inserted
+	}()
 	saveCursor := func() error {
 		stats.PendingSlices = len(cursor.PendingSlices)
+		if len(pending) > 0 {
+			dirty = true
+			return nil
+		}
 		if err := m.store.SaveLogCursor(ctx, cursor); err != nil {
 			return fmt.Errorf("保存站点 %d 的日志游标: %w", site.ID, err)
 		}
@@ -1882,7 +1944,9 @@ func (m *Manager) syncSiteLogs(ctx context.Context, site *model.Site, adapter ad
 				TokenName: entry.TokenName, RequestID: entry.RequestID, RawJSON: entry.RawJSON,
 			})
 		}
-		return m.store.InsertUsage(ctx, site.ID, records)
+		pending = append(pending, records...)
+		dirty = true
+		return 0, nil
 	}
 
 	fetcher, ok := adapter.(adapters.LogWindowFetcher)
@@ -2334,3 +2398,19 @@ func (m *Manager) GetSite(ctx context.Context, id int64) (*model.Site, error) {
 
 func (m *Manager) Store() *store.Store      { return m.store }
 func (m *Manager) Keyring() *secure.Keyring { return m.keyring }
+
+type syncRunKey struct{}
+type loginMetaKey struct{}
+type loginMeta struct {
+	ready                 bool
+	adapter, name, avatar string
+	quota                 float64
+}
+
+func (m *Manager) saveLoginMeta(ctx context.Context, id int64, adapter, name, avatar string, quota float64) {
+	if meta, ok := ctx.Value(loginMetaKey{}).(*loginMeta); ok {
+		*meta = loginMeta{true, adapter, name, avatar, quota}
+		return
+	}
+	_ = m.store.UpdateSiteAfterLogin(ctx, id, adapter, name, avatar, quota)
+}

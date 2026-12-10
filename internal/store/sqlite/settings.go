@@ -14,7 +14,7 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 	defer cancel()
 	settings := model.DefaultSettings()
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='app_settings'`).Scan(&raw)
+	err := s.executor().QueryRowContext(ctx, `SELECT value FROM settings WHERE key='app_settings'`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return settings, s.SaveSettings(ctx, settings)
 	}
@@ -72,7 +72,7 @@ func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) error
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx,
+	_, err = s.executor().ExecContext(ctx,
 		`INSERT INTO settings(key,value) VALUES('app_settings',?)
 		 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(b))
 	return err
@@ -82,7 +82,7 @@ func (s *Store) GetKV(ctx context.Context, key string) (string, bool) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var value string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&value)
+	err := s.executor().QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&value)
 	if err != nil {
 		return "", false
 	}
@@ -92,7 +92,7 @@ func (s *Store) GetKV(ctx context.Context, key string) (string, bool) {
 func (s *Store) SetKV(ctx context.Context, key, value string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.executor().ExecContext(ctx,
 		`INSERT INTO settings(key,value) VALUES(?,?)
 		 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err

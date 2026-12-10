@@ -13,7 +13,7 @@ import (
 func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func (s *Store) CountModels(ctx context.Context) (int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM models`).Scan(&n)
+	err := s.executor().QueryRowContext(ctx, `SELECT COUNT(*) FROM models`).Scan(&n)
 	return n, err
 }
 
@@ -54,7 +54,7 @@ func (s *Store) HasSiteModels(ctx context.Context, siteID int64) (bool, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var exists int
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM models WHERE site_id=?)`, siteID).Scan(&exists)
+	err := s.executor().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM models WHERE site_id=?)`, siteID).Scan(&exists)
 	return exists != 0, err
 }
 
@@ -69,7 +69,7 @@ type ModelRow struct {
 func (s *Store) ListModels(ctx context.Context) ([]ModelRow, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT m.site_id,m.model_name,m.base_name,m.tag,m.quota_type,
+	rows, err := s.executor().QueryContext(ctx, `SELECT m.site_id,m.model_name,m.base_name,m.tag,m.quota_type,
 		m.input_price,m.output_price,m.per_call_price,m.ratio,m.completion_ratio,
 		m.group_ratio,m.raw_json,m.updated_at,s.name,s.avatar,s.domain,s.currency_rate
 		FROM models m JOIN sites s ON s.id=m.site_id
@@ -193,7 +193,7 @@ func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfR
 	if sinceTS > since24h {
 		since24h = sinceTS
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens,
+	rows, err := s.executor().QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens,
 		CASE WHEN u.ts >= ? THEN u.raw_json ELSE '' END
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
@@ -268,7 +268,7 @@ func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfR
 func (s *Store) ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]ModelHourlyPerfRow, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens, u.raw_json
+	rows, err := s.executor().QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens, u.raw_json
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
 		WHERE s.status <> 'disabled' AND u.model <> '' AND u.ts >= ?`, sinceTS)

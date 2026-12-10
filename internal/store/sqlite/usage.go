@@ -14,7 +14,7 @@ import (
 func (s *Store) UpdateLastLogTS(ctx context.Context, id int64, ts int64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -37,14 +37,14 @@ func (s *Store) GetLogCursor(ctx context.Context, siteID int64) (*model.LogCurso
 	c := &model.LogCursor{SiteID: siteID}
 	var backfillDone int
 	var slicesJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT watermark_ts,head_ts,backfill_done,pending_slices_json,cooldown_until,consecutive_429,last_error,updated_at
+	err := s.executor().QueryRowContext(ctx, `SELECT watermark_ts,head_ts,backfill_done,pending_slices_json,cooldown_until,consecutive_429,last_error,updated_at
 		FROM log_cursors WHERE site_id=?`, siteID).Scan(
 		&c.WatermarkTS, &c.HeadTS, &backfillDone, &slicesJSON,
 		&c.CooldownUntil, &c.Consecutive429, &c.LastError, &c.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		var legacyTS int64
-		err := s.db.QueryRowContext(ctx, `SELECT last_log_ts FROM sites WHERE id=?`, siteID).Scan(&legacyTS)
+		err := s.executor().QueryRowContext(ctx, `SELECT last_log_ts FROM sites WHERE id=?`, siteID).Scan(&legacyTS)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("读取站点 %d 的日志水位线: %w", siteID, err)
 		}
@@ -82,7 +82,7 @@ func (s *Store) SaveLogCursor(ctx context.Context, c *model.LogCursor) error {
 		return err
 	}
 	c.UpdatedAt = NowISO()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func (s *Store) InsertUsage(ctx context.Context, siteID int64, records []model.U
 	if len(records) == 0 {
 		return 0, nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -200,7 +200,7 @@ func (s *Store) InsertUsage(ctx context.Context, siteID int64, records []model.U
 func (s *Store) DailyTotals(ctx context.Context, fromDay, toDay string) ([]model.DailyTotal, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT day,COALESCE(SUM(cost),0),COALESCE(SUM(requests),0),
+	rows, err := s.executor().QueryContext(ctx, `SELECT day,COALESCE(SUM(cost),0),COALESCE(SUM(requests),0),
 		COALESCE(SUM(prompt_tokens),0),COALESCE(SUM(completion_tokens),0)
 		FROM daily_stats WHERE day>=? AND day<=? GROUP BY day ORDER BY day`, fromDay, toDay)
 	if err != nil {
@@ -221,7 +221,7 @@ func (s *Store) DailyTotals(ctx context.Context, fromDay, toDay string) ([]model
 func (s *Store) DailyBySite(ctx context.Context, fromDay, toDay string) ([]model.SiteDaily, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT site_id,day,COALESCE(SUM(cost),0),COALESCE(SUM(requests),0),
+	rows, err := s.executor().QueryContext(ctx, `SELECT site_id,day,COALESCE(SUM(cost),0),COALESCE(SUM(requests),0),
 		COALESCE(SUM(prompt_tokens),0),COALESCE(SUM(completion_tokens),0)
 		FROM daily_stats WHERE day>=? AND day<=? GROUP BY site_id,day ORDER BY day`, fromDay, toDay)
 	if err != nil {
@@ -249,7 +249,7 @@ func (s *Store) SumCost(ctx context.Context, fromDay, toDay string) (float64, er
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var v float64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cost),0) FROM daily_stats WHERE day>=? AND day<=?`,
+	err := s.executor().QueryRowContext(ctx, `SELECT COALESCE(SUM(cost),0) FROM daily_stats WHERE day>=? AND day<=?`,
 		fromDay, toDay).Scan(&v)
 	return v, err
 }
@@ -257,7 +257,7 @@ func (s *Store) SumCost(ctx context.Context, fromDay, toDay string) (float64, er
 func (s *Store) TopModels(ctx context.Context, fromDay, toDay string, limit int) ([]model.ModelUsage, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT model,COALESCE(SUM(cost),0) AS c,COUNT(*),
+	rows, err := s.executor().QueryContext(ctx, `SELECT model,COALESCE(SUM(cost),0) AS c,COUNT(*),
 		COALESCE(SUM(prompt_tokens+completion_tokens),0)
 		FROM usage_records WHERE day>=? AND day<=? AND model<>''
 		GROUP BY model ORDER BY c DESC LIMIT ?`, fromDay, toDay, limit)
@@ -279,7 +279,7 @@ func (s *Store) TopModels(ctx context.Context, fromDay, toDay string, limit int)
 func (s *Store) TopSites(ctx context.Context, fromDay, toDay string, limit int) ([]model.SiteUsage, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT site_id,COALESCE(SUM(cost),0) AS c,COALESCE(SUM(requests),0)
+	rows, err := s.executor().QueryContext(ctx, `SELECT site_id,COALESCE(SUM(cost),0) AS c,COALESCE(SUM(requests),0)
 		FROM daily_stats WHERE day>=? AND day<=? GROUP BY site_id ORDER BY c DESC LIMIT ?`,
 		fromDay, toDay, limit)
 	if err != nil {
@@ -301,7 +301,7 @@ func (s *Store) FirstUsageDay(ctx context.Context) (string, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	var day string
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(day),'') FROM daily_stats`).Scan(&day)
+	err := s.executor().QueryRowContext(ctx, `SELECT COALESCE(MIN(day),'') FROM daily_stats`).Scan(&day)
 	return day, err
 }
 
@@ -328,7 +328,7 @@ func (s *Store) Logs(ctx context.Context, filter model.LogFilter) ([]model.LogEn
 	}
 	whereSQL := strings.Join(where, " AND ")
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_records u WHERE `+whereSQL, args...).Scan(&total); err != nil {
+	if err := s.executor().QueryRowContext(ctx, `SELECT COUNT(*) FROM usage_records u WHERE `+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	if filter.Page < 1 {
@@ -346,7 +346,7 @@ func (s *Store) Logs(ctx context.Context, filter model.LogFilter) ([]model.LogEn
 		FROM usage_records u JOIN sites s ON s.id=u.site_id
 		WHERE ` + whereSQL + ` ORDER BY u.ts DESC, u.id DESC LIMIT ? OFFSET ?`
 	args = append(args, filter.Size, (filter.Page-1)*filter.Size)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.executor().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -367,7 +367,7 @@ func (s *Store) Logs(ctx context.Context, filter model.LogFilter) ([]model.LogEn
 func (s *Store) DistinctLogModels(ctx context.Context) ([]string, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT model FROM usage_records WHERE model<>'' ORDER BY model`)
+	rows, err := s.executor().QueryContext(ctx, `SELECT DISTINCT model FROM usage_records WHERE model<>'' ORDER BY model`)
 	if err != nil {
 		return nil, err
 	}

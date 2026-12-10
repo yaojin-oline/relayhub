@@ -14,6 +14,7 @@ import (
 
 type Store struct {
 	db           *sql.DB
+	tx           *sql.Tx
 	queryTimeout time.Duration
 }
 

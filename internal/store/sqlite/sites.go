@@ -25,7 +25,7 @@ func (s *Store) CreateSite(ctx context.Context, site *model.Site) (int64, error)
 		site.CreatedAt = now
 	}
 	site.UpdatedAt = now
-	res, err := s.db.ExecContext(ctx, `INSERT INTO sites(
+	res, err := s.executor().ExecContext(ctx, `INSERT INTO sites(
 		name,remark,avatar,base_url,domain,adapter,account,password_enc,currency_rate,
 		quota_per_unit,session_enc,access_token,token_type,use_proxy,status,last_error,checkin_enabled,
 		checked_in_today,last_checkin_date,created_at,updated_at,meta_json)
@@ -47,7 +47,7 @@ func (s *Store) UpdateSite(ctx context.Context, site *model.Site) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
 	site.UpdatedAt = NowISO()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET name=?,remark=?,avatar=?,base_url=?,domain=?,
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET name=?,remark=?,avatar=?,base_url=?,domain=?,
 		adapter=?,account=?,password_enc=?,currency_rate=?,quota_per_unit=?,use_proxy=?,status=?,
 		last_error=?,session_enc=?,access_token=?,token_type=?,last_log_ts=?,
 		updated_at=?,meta_json=? WHERE id=?`,
@@ -64,7 +64,7 @@ func (s *Store) UpdateSite(ctx context.Context, site *model.Site) error {
 func (s *Store) UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar string, quotaPerUnit float64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET
 		name=CASE WHEN ?<>'' THEN ? ELSE name END,
 		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
 		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
@@ -76,14 +76,14 @@ func (s *Store) UpdateSitePublicMeta(ctx context.Context, id int64, name, avatar
 func (s *Store) UpdateSiteAdapter(ctx context.Context, id int64, adapter string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET adapter=?, updated_at=? WHERE id=?`, adapter, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET adapter=?, updated_at=? WHERE id=?`, adapter, NowISO(), id)
 	return err
 }
 
 func (s *Store) UpdateSitePassword(ctx context.Context, id int64, passwordEnc string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET password_enc=?, updated_at=? WHERE id=?`,
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET password_enc=?, updated_at=? WHERE id=?`,
 		passwordEnc, NowISO(), id)
 	return err
 }
@@ -93,7 +93,7 @@ func (s *Store) SaveSession(ctx context.Context, id int64, sessionEnc, tokenType
 	defer cancel()
 	// Access tokens live inside the encrypted session blob. Keep the legacy
 	// access_token column empty instead of storing a plaintext copy.
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET session_enc=?, access_token='', token_type=?, updated_at=? WHERE id=?`,
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET session_enc=?, access_token='', token_type=?, updated_at=? WHERE id=?`,
 		sessionEnc, tokenType, NowISO(), id)
 	return err
 }
@@ -101,7 +101,7 @@ func (s *Store) SaveSession(ctx context.Context, id int64, sessionEnc, tokenType
 func (s *Store) UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, name, avatar string, quotaPerUnit float64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET adapter=?, name=CASE WHEN ?<>'' THEN ? ELSE name END,
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET adapter=?, name=CASE WHEN ?<>'' THEN ? ELSE name END,
 		avatar=CASE WHEN ?<>'' THEN ? ELSE avatar END,
 		quota_per_unit=CASE WHEN ?>0 THEN ? ELSE quota_per_unit END,
 		last_login_at=?, status='active', last_error='', updated_at=? WHERE id=?`,
@@ -113,7 +113,7 @@ func (s *Store) UpdateSiteAfterLogin(ctx context.Context, id int64, adapter, nam
 func (s *Store) UpdateSiteSyncState(ctx context.Context, id int64, status, lastError string, checkinEnabled, checkedIn bool, lastCheckinDay string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET status=?, last_error=?, checkin_enabled=?,
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET status=?, last_error=?, checkin_enabled=?,
 		checked_in_today=?, last_checkin_date=?, last_sync_at=?, updated_at=? WHERE id=?`,
 		status, lastError, boolInt(checkinEnabled), boolInt(checkedIn), lastCheckinDay,
 		NowISO(), NowISO(), id)
@@ -124,21 +124,21 @@ func (s *Store) UpdateSiteSyncState(ctx context.Context, id int64, status, lastE
 func (s *Store) UpdateSiteLastError(ctx context.Context, id int64, lastError string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `UPDATE sites SET last_error=?, updated_at=? WHERE id=?`, lastError, NowISO(), id)
+	_, err := s.executor().ExecContext(ctx, `UPDATE sites SET last_error=?, updated_at=? WHERE id=?`, lastError, NowISO(), id)
 	return err
 }
 
 func (s *Store) GetSite(ctx context.Context, id int64) (*model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	row := s.db.QueryRowContext(ctx, siteSelect+` WHERE id=?`, id)
+	row := s.executor().QueryRowContext(ctx, siteSelect+` WHERE id=?`, id)
 	return scanSite(row)
 }
 
 func (s *Store) ListSites(ctx context.Context) ([]model.Site, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, siteSelect+` ORDER BY id ASC`)
+	rows, err := s.executor().QueryContext(ctx, siteSelect+` ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (s *Store) ListSites(ctx context.Context) ([]model.Site, error) {
 func (s *Store) DeleteSite(ctx context.Context, id int64) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func scanSite(row rowScanner) (*model.Site, error) {
 func (s *Store) SiteCountByStatus(ctx context.Context) (map[string]int, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT status,COUNT(*) FROM sites GROUP BY status`)
+	rows, err := s.executor().QueryContext(ctx, `SELECT status,COUNT(*) FROM sites GROUP BY status`)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (s *Store) DebugCounts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
 	for _, table := range []string{"sites", "snapshots", "usage_records", "models", "sync_runs"} {
 		var n int
-		if err := s.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&n); err != nil {
+		if err := s.executor().QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[table] = n

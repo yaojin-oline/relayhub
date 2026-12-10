@@ -9,7 +9,7 @@ import (
 func (s *Store) InsertSnapshot(ctx context.Context, snap *model.Snapshot) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO snapshots(site_id,ts,balance,balance_cny,quota,used_quota,
+	res, err := s.executor().ExecContext(ctx, `INSERT INTO snapshots(site_id,ts,balance,balance_cny,quota,used_quota,
 		today_used,today_used_cny,week_used,week_used_cny,total_used,total_used_cny,
 		request_count,checkin_enabled,checked_in_today,raw_json)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -54,7 +54,7 @@ func (s *Store) latestSnapshots(ctx context.Context, single bool, siteID int64) 
 		query = `SELECT * FROM snapshots WHERE site_id=? ORDER BY id DESC LIMIT 1`
 		args = append(args, siteID)
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.executor().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +79,6 @@ func (s *Store) latestSnapshots(ctx context.Context, single bool, siteID int64) 
 func (s *Store) PruneSnapshots(ctx context.Context, beforeISO string) error {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `DELETE FROM snapshots WHERE ts < ?`, beforeISO)
+	_, err := s.executor().ExecContext(ctx, `DELETE FROM snapshots WHERE ts < ?`, beforeISO)
 	return err
 }
