@@ -45,20 +45,24 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, (&Store{queryTimeout: options.QueryTimeout}).timeout())
 	defer cancel()
 	path := options.Path
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	dsn := path
+	if path != ":memory:" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, err
+		}
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		// OmitHost also keeps Windows drive letters in the path (file:C:/...),
+		// rather than interpreting the drive as a URI authority.
+		uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absPath), OmitHost: true}
+		dsn = uri.String()
 	}
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	// OmitHost also keeps Windows drive letters in the path (file:C:/...),
-	// rather than interpreting the drive as a URI authority.
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absPath), OmitHost: true}
 	// All explicit transactions in this store write. Acquiring the write lock
 	// at BEGIN avoids deferred read-to-write upgrades failing with SQLITE_BUSY;
 	// WAL readers can continue while another writer waits for busy_timeout.
-	dsn := uri.String() +
+	dsn +=
 		"?_pragma=busy_timeout(30000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -73,6 +77,11 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 	db.SetConnMaxLifetime(time.Hour)
+	if path == ":memory:" {
+		// Each :memory: connection owns a separate database; retain one connection.
+		db.SetMaxOpenConns(1)
+		db.SetConnMaxLifetime(0)
+	}
 	if err := db.PingContext(ctx); err != nil {
 		return nil, err
 	}
@@ -93,6 +102,9 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, queryTimeout: options.QueryTimeout}
+	if err := s.ensureOwner(ctx); err != nil {
+		return nil, err
+	}
 	// External readers can temporarily prevent truncation; retry in maintenance.
 	if err := s.checkpoint(ctx); err != nil {
 		log.Printf("[store] startup WAL checkpoint: %v", err)

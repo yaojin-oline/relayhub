@@ -15,6 +15,10 @@ import (
 // WithTx callbacks use the supplied Store and must not retain it or use it
 // concurrently. Nested transactions must not commit their parent.
 type Store interface {
+	CreateUser(ctx context.Context, username, passwordHash, role string) (int64, error)
+	GetUserByUsername(ctx context.Context, username string) (*model.User, error)
+	GetUser(ctx context.Context, id int64) (*model.User, error)
+	CountUsers(ctx context.Context) (int, error)
 	CreateNotifyChallenge(ctx context.Context, id string, userID int64, channel, address, code string, now time.Time) error
 	RevokeNotifyChallenge(ctx context.Context, userID int64, channel string, now time.Time) error
 	VerifyNotifyCode(ctx context.Context, channel, id, code, address, group, actor string, userID int64, now time.Time) (int64, error)

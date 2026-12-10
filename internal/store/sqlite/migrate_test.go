@@ -12,7 +12,7 @@ import (
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name <> 'users' ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +55,9 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close(context.Background())
+	if owner, err := st.GetUser(ctx, 1); err != nil || owner == nil || owner.Role != "owner" {
+		t.Fatalf("legacy database missing owner: %+v err=%v", owner, err)
+	}
 	if got := schemaRows(t, st.db); !reflect.DeepEqual(before, got) {
 		t.Fatal("legacy schema changed")
 	}
@@ -69,7 +72,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 2 {
+	if cipher != "v1:unchanged" || count != 1 || version != 3 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 }

@@ -20,6 +20,19 @@ type memoryStore struct {
 
 var _ store.Store = (*memoryStore)(nil)
 
+func (m *memoryStore) CreateUser(context.Context, string, string, string) (int64, error) {
+	panic("unexpected mock call: CreateUser")
+}
+func (m *memoryStore) GetUserByUsername(context.Context, string) (*model.User, error) {
+	panic("unexpected mock call: GetUserByUsername")
+}
+func (m *memoryStore) GetUser(context.Context, int64) (*model.User, error) {
+	panic("unexpected mock call: GetUser")
+}
+func (m *memoryStore) CountUsers(context.Context) (int, error) {
+	panic("unexpected mock call: CountUsers")
+}
+
 func (m *memoryStore) Close(context.Context) error { return nil }
 func (m *memoryStore) GetSite(ctx context.Context, id int64) (*model.Site, error) {
 	m.seen = ctx
