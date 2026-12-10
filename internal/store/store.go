@@ -4,6 +4,7 @@ package store
 import "relayhub/internal/store/sqlite"
 
 type Store = sqlite.Store
+type Options = sqlite.Options
 type ModelRow = sqlite.ModelRow
 type ModelPerfRow = sqlite.ModelPerfRow
 type ModelHourlyPerfRow = sqlite.ModelHourlyPerfRow

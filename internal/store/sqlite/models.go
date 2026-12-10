@@ -1,5 +1,7 @@
 package sqlite
 
+import "context"
+
 import (
 	"encoding/json"
 	"math"
@@ -8,16 +10,18 @@ import (
 	"time"
 )
 
-func (s *Store) ReplaceModels(siteID int64, models []model.ModelPrice) error {
-	tx, err := s.db.Begin()
+func (s *Store) ReplaceModels(ctx context.Context, siteID int64, models []model.ModelPrice) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM models WHERE site_id=?`, siteID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM models WHERE site_id=?`, siteID); err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO models(site_id,model_name,base_name,tag,quota_type,
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO models(site_id,model_name,base_name,tag,quota_type,
 		input_price,output_price,per_call_price,ratio,completion_ratio,group_ratio,raw_json,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
@@ -29,7 +33,7 @@ func (s *Store) ReplaceModels(siteID int64, models []model.ModelPrice) error {
 		if m.ModelName == "" {
 			continue
 		}
-		if _, err := stmt.Exec(siteID, m.ModelName, m.BaseName, m.Tag, m.QuotaType,
+		if _, err := stmt.ExecContext(ctx, siteID, m.ModelName, m.BaseName, m.Tag, m.QuotaType,
 			m.InputPrice, m.OutputPrice, m.PerCallPrice, m.Ratio, m.CompletionRatio,
 			m.GroupRatio, m.RawJSON, now); err != nil {
 			return err
@@ -38,15 +42,19 @@ func (s *Store) ReplaceModels(siteID int64, models []model.ModelPrice) error {
 	return tx.Commit()
 }
 
-func (s *Store) CountModels() (int, error) {
+func (s *Store) CountModels(ctx context.Context) (int, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM models`).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM models`).Scan(&n)
 	return n, err
 }
 
-func (s *Store) HasSiteModels(siteID int64) (bool, error) {
+func (s *Store) HasSiteModels(ctx context.Context, siteID int64) (bool, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
 	var exists int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM models WHERE site_id=?)`, siteID).Scan(&exists)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM models WHERE site_id=?)`, siteID).Scan(&exists)
 	return exists != 0, err
 }
 
@@ -58,8 +66,10 @@ type ModelRow struct {
 	CurrencyRate float64 `json:"currency_rate"`
 }
 
-func (s *Store) ListModels() ([]ModelRow, error) {
-	rows, err := s.db.Query(`SELECT m.site_id,m.model_name,m.base_name,m.tag,m.quota_type,
+func (s *Store) ListModels(ctx context.Context) ([]ModelRow, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT m.site_id,m.model_name,m.base_name,m.tag,m.quota_type,
 		m.input_price,m.output_price,m.per_call_price,m.ratio,m.completion_ratio,
 		m.group_ratio,m.raw_json,m.updated_at,s.name,s.avatar,s.domain,s.currency_rate
 		FROM models m JOIN sites s ON s.id=m.site_id
@@ -176,12 +186,14 @@ func parseUsageTiming(adapter, rawJSON string) usageTiming {
 	return out
 }
 
-func (s *Store) ModelPerfStats(sinceTS int64) ([]ModelPerfRow, error) {
+func (s *Store) ModelPerfStats(ctx context.Context, sinceTS int64) ([]ModelPerfRow, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
 	since24h := time.Now().Add(-24 * time.Hour).Unix()
 	if sinceTS > since24h {
 		since24h = sinceTS
 	}
-	rows, err := s.db.Query(`SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens,
+	rows, err := s.db.QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens,
 		CASE WHEN u.ts >= ? THEN u.raw_json ELSE '' END
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
@@ -253,8 +265,10 @@ func (s *Store) ModelPerfStats(sinceTS int64) ([]ModelPerfRow, error) {
 	return out, nil
 }
 
-func (s *Store) ModelUsageHourlyStats(sinceTS int64) ([]ModelHourlyPerfRow, error) {
-	rows, err := s.db.Query(`SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens, u.raw_json
+func (s *Store) ModelUsageHourlyStats(ctx context.Context, sinceTS int64) ([]ModelHourlyPerfRow, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT u.site_id, s.adapter, u.model, u.ts, u.completion_tokens, u.raw_json
 		FROM usage_records u
 		JOIN sites s ON s.id = u.site_id
 		WHERE s.status <> 'disabled' AND u.model <> '' AND u.ts >= ?`, sinceTS)

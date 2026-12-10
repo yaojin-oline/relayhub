@@ -1,5 +1,7 @@
 package service
 
+import "context"
+
 import (
 	"fmt"
 	"testing"
@@ -10,16 +12,16 @@ import (
 )
 
 func TestProfileBaselineAndOutlier(t *testing.T) {
-	st, err := store.Open(t.TempDir() + "/test.db")
+	st, err := store.Open(context.Background(), store.Options{Path: t.TempDir() + "/test.db"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close(context.Background())
 	site := &model.Site{
 		BaseURL: "https://test.example.com", Domain: "test.example.com",
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active",
 	}
-	if _, err := st.CreateSite(site); err != nil {
+	if _, err := st.CreateSite(context.Background(), site); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 23, 12, 0, 0, 0, time.Local)
@@ -39,13 +41,13 @@ func TestProfileBaselineAndOutlier(t *testing.T) {
 			SiteID: site.ID, ExtID: fmt.Sprintf("log-%d", i), TS: day.Unix(),
 			Day: day.Format("2006-01-02"), Model: "test-model", Cost: cost,
 		}
-		if _, err := st.InsertUsage(site.ID, []model.UsageRecord{rec}); err != nil {
+		if _, err := st.InsertUsage(context.Background(), site.ID, []model.UsageRecord{rec}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	settings := model.DefaultSettings()
 	m := &Manager{store: st, settings: settings}
-	profile, days, _, err := m.computeProfile()
+	profile, days, _, err := m.computeProfile(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,16 +97,16 @@ func TestProfileBaselineAndOutlier(t *testing.T) {
 }
 
 func TestProfileSkipsDaysWithoutLogData(t *testing.T) {
-	st, err := store.Open(t.TempDir() + "/test.db")
+	st, err := store.Open(context.Background(), store.Options{Path: t.TempDir() + "/test.db"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close(context.Background())
 	site := &model.Site{
 		BaseURL: "https://test.example.com", Domain: "test.example.com",
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000, Status: "active",
 	}
-	if _, err := st.CreateSite(site); err != nil {
+	if _, err := st.CreateSite(context.Background(), site); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 23, 12, 0, 0, 0, time.Local)
@@ -121,12 +123,12 @@ func TestProfileSkipsDaysWithoutLogData(t *testing.T) {
 			SiteID: site.ID, ExtID: fmt.Sprintf("log-%d", i), TS: day.Unix(),
 			Day: day.Format("2006-01-02"), Model: "test-model", Cost: cost,
 		}
-		if _, err := st.InsertUsage(site.ID, []model.UsageRecord{rec}); err != nil {
+		if _, err := st.InsertUsage(context.Background(), site.ID, []model.UsageRecord{rec}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	m := &Manager{store: st, settings: model.DefaultSettings()}
-	profile, days, _, err := m.computeProfile()
+	profile, days, _, err := m.computeProfile(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

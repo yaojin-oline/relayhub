@@ -1,5 +1,7 @@
 package service
 
+import "context"
+
 import (
 	"encoding/json"
 	"path/filepath"
@@ -13,11 +15,11 @@ import (
 
 func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "test.db"))
+	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "test.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close(context.Background())
 	keyring, err := secure.LoadKeyring(filepath.Join(dir, "secret.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -27,16 +29,16 @@ func TestMigratePlaintextAccessTokenToEncryptedSession(t *testing.T) {
 		Account: "tester", CurrencyRate: 1, QuotaPerUnit: 500000,
 		Status: "active", AccessToken: "legacy-token", TokenType: "Bearer",
 	}
-	if _, err := st.CreateSite(site); err != nil {
+	if _, err := st.CreateSite(context.Background(), site); err != nil {
 		t.Fatal(err)
 	}
-	m, err := NewManager(st, keyring, dir)
+	m, err := NewManager(context.Background(), st, keyring, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.MigratePlaintextTokens()
+	m.MigratePlaintextTokens(context.Background())
 
-	loaded, err := st.GetSite(site.ID)
+	loaded, err := st.GetSite(context.Background(), site.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

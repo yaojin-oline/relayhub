@@ -50,11 +50,11 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	}
 	before := schemaRows(t, db)
 	db.Close()
-	st, err := Open(path)
+	st, err := Open(context.Background(), Options{Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close(context.Background())
 	if got := schemaRows(t, st.db); !reflect.DeepEqual(before, got) {
 		t.Fatal("legacy schema changed")
 	}

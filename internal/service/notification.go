@@ -168,7 +168,7 @@ func (n *notificationService) run(ctx context.Context) {
 			if !s.NotifyEnabled || !notifyEventAllowed(event.Event, s) {
 				continue
 			}
-			reason, err := n.m.store.ReserveNotification(event, s, n.now())
+			reason, err := n.m.store.ReserveNotification(ctx, event, s, n.now())
 			if err != nil {
 				log.Printf("[scheduler] notify: user=%d reserve_failed", event.UserID)
 			} else if reason != "queued" && reason != "duplicate" {
@@ -203,7 +203,7 @@ func (n *notificationService) scan(ctx context.Context) {
 			return
 		}
 		if n.m.Settings().NotifyEnabled {
-			if _, _, _, err := n.m.computeProfile(); err != nil {
+			if _, _, _, err := n.m.computeProfile(ctx); err != nil {
 				log.Printf("[scheduler] notify: profile_failed")
 			}
 		}
@@ -227,7 +227,7 @@ func (n *notificationService) dispatch(ctx context.Context) {
 	if !n.m.Settings().NotifyEnabled {
 		return
 	}
-	deliveries, err := n.m.store.DueNotifications(n.now())
+	deliveries, err := n.m.store.DueNotifications(ctx, n.now())
 	if err != nil {
 		log.Printf("[scheduler] notify: pending_read_failed")
 		return
@@ -243,17 +243,17 @@ func (n *notificationService) dispatch(ctx context.Context) {
 		if d.Channel == "email" && !s.SMTPEnabled || d.Channel == "qq" && !s.QQBotEnabled {
 			continue
 		}
-		bound, err := n.m.store.DeliveryStillBound(d)
+		bound, err := n.m.store.DeliveryStillBound(ctx, d)
 		if err != nil {
 			log.Printf("[scheduler] notify: binding_read_failed")
 			continue
 		}
 		if !bound {
-			n.finish(d, "skipped", "unbound", d.Attempts, n.now())
+			n.finish(ctx, d, "skipped", "unbound", d.Attempts, n.now())
 			continue
 		}
 		if d.Attempts >= s.NotifyRetryCount+1 {
-			n.finish(d, "failed", "retry_exhausted", d.Attempts, n.now())
+			n.finish(ctx, d, "failed", "retry_exhausted", d.Attempts, n.now())
 			continue
 		}
 		notifier := n.makeNotifier(d.Channel, s)
@@ -265,24 +265,24 @@ func (n *notificationService) dispatch(ctx context.Context) {
 		err = notifier.Send(sendCtx, NotifyMessage{Delivery: d})
 		cancel()
 		if errors.Is(err, store.ErrQQReplyUnavailable) {
-			n.finish(d, "pending", "waiting_passive_reply", d.Attempts, n.now().Add(30*time.Second))
+			n.finish(ctx, d, "pending", "waiting_passive_reply", d.Attempts, n.now().Add(30*time.Second))
 			continue
 		}
 		attempts := d.Attempts + 1
 		if err == nil {
-			n.finish(d, "sent", "", attempts, n.now())
+			n.finish(ctx, d, "sent", "", attempts, n.now())
 			continue
 		}
 		status := "pending"
 		if attempts >= s.NotifyRetryCount+1 {
 			status = "failed"
 		}
-		n.finish(d, status, "transport_failed", attempts, n.now().Add(notificationBackoff(attempts)))
+		n.finish(ctx, d, status, "transport_failed", attempts, n.now().Add(notificationBackoff(attempts)))
 		log.Printf("[scheduler] notify: user=%d channel=%s attempts=%d status=%s", d.Notification.UserID, notifier.Name(), attempts, status)
 	}
 }
-func (n *notificationService) finish(d store.NotifyDelivery, status, reason string, attempts int, next time.Time) {
-	if err := n.m.store.FinishNotification(d.ID, status, reason, attempts, next); err != nil {
+func (n *notificationService) finish(ctx context.Context, d store.NotifyDelivery, status, reason string, attempts int, next time.Time) {
+	if err := n.m.store.FinishNotification(ctx, d.ID, status, reason, attempts, next); err != nil {
 		log.Printf("[scheduler] notify: delivery=%d persist_failed", d.ID)
 	}
 }
@@ -327,7 +327,7 @@ func (m *Manager) CreateNotifyBinding(ctx context.Context, channel, address stri
 		return NotifyChallenge{}, err
 	}
 	now := m.notifications.now()
-	if err = m.store.CreateNotifyChallenge(id, NotifyOwnerID, channel, address, code, now); err != nil {
+	if err = m.store.CreateNotifyChallenge(ctx, id, NotifyOwnerID, channel, address, code, now); err != nil {
 		return NotifyChallenge{}, err
 	}
 	result := NotifyChallenge{ID: id, ExpiresAt: now.Add(10 * time.Minute).Unix()}
@@ -342,12 +342,12 @@ func (m *Manager) CreateNotifyBinding(ctx context.Context, channel, address stri
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(s.SMTPTimeoutSeconds)*time.Second)
 	defer cancel()
 	if err = notifier.Send(sendCtx, msg); err != nil {
-		_ = m.store.RevokeNotifyChallenge(NotifyOwnerID, channel, now)
+		_ = m.store.RevokeNotifyChallenge(ctx, NotifyOwnerID, channel, now)
 		return NotifyChallenge{}, fmt.Errorf("email verification: %w", ErrNotifyTransport)
 	}
 	return result, nil
 }
-func (m *Manager) VerifyNotifyEmail(id, code string) error {
-	_, err := m.store.VerifyNotifyCode("email", id, strings.ToUpper(strings.TrimSpace(code)), "", "", "owner-email", NotifyOwnerID, time.Now())
+func (m *Manager) VerifyNotifyEmail(ctx context.Context, id, code string) error {
+	_, err := m.store.VerifyNotifyCode(ctx, "email", id, strings.ToUpper(strings.TrimSpace(code)), "", "", "owner-email", NotifyOwnerID, time.Now())
 	return err
 }

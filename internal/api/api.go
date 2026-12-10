@@ -173,7 +173,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
-	counts, _ := s.mgr.Store().DebugCounts()
+	counts, _ := s.mgr.Store().DebugCounts(r.Context())
 	writeOK(w, map[string]any{
 		"version":   "1.0.0",
 		"data_dir":  s.dataDir,
@@ -183,7 +183,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSites(w http.ResponseWriter, r *http.Request) {
-	views, err := s.mgr.ListSiteViews()
+	views, err := s.mgr.ListSiteViews(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -200,7 +200,7 @@ func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	view, err := s.mgr.GetSiteView(id)
+	view, err := s.mgr.GetSiteView(r.Context(), id)
 	if err != nil || view == nil {
 		writeError(w, http.StatusNotFound, "站点不存在")
 		return
@@ -290,7 +290,7 @@ func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.mgr.DeleteSite(id); err != nil {
+	if err := s.mgr.DeleteSite(r.Context(), id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -309,7 +309,7 @@ func (s *Server) handleLoginSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	view, _ := s.mgr.GetSiteView(id)
+	view, _ := s.mgr.GetSiteView(r.Context(), id)
 	writeOK(w, view)
 }
 
@@ -371,7 +371,7 @@ func (s *Server) handleSyncAll(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCheckinAll(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	sites, err := s.mgr.Store().ListSites()
+	sites, err := s.mgr.Store().ListSites(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -421,7 +421,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	days := intQuery(r, "days", 14)
 	top := intQuery(r, "top", 10)
-	data, err := s.mgr.Dashboard(days, top)
+	data, err := s.mgr.Dashboard(r.Context(), days, top)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -435,7 +435,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	sortBy := r.URL.Query().Get("sort")
 	siteID, _ := strconv.ParseInt(r.URL.Query().Get("site_id"), 10, 64)
 	priced := r.URL.Query().Get("priced") == "1"
-	data, err := s.mgr.ModelPlaza(q, tag, siteID, sortBy, priced)
+	data, err := s.mgr.ModelPlaza(r.Context(), q, tag, siteID, sortBy, priced)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -444,7 +444,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlazaPricing(w http.ResponseWriter, r *http.Request) {
-	data, err := s.mgr.PlazaPricing()
+	data, err := s.mgr.PlazaPricing(r.Context())
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -506,7 +506,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if filter.Size < 1 || filter.Size > 200 {
 		filter.Size = 50
 	}
-	rows, total, err := s.mgr.Logs(filter)
+	rows, total, err := s.mgr.Logs(r.Context(), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -525,7 +525,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogModels(w http.ResponseWriter, r *http.Request) {
-	models, err := s.mgr.Store().DistinctLogModels()
+	models, err := s.mgr.Store().DistinctLogModels(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -537,7 +537,7 @@ func (s *Server) handleLogModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalysis(w http.ResponseWriter, r *http.Request) {
-	data, err := s.mgr.Analysis()
+	data, err := s.mgr.Analysis(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -642,7 +642,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	} else if settings.MaxPagesPerSync > 100 {
 		settings.MaxPagesPerSync = 100
 	}
-	if err := s.mgr.SaveSettingsWithSecret(settings, strings.TrimSpace(input.CaptchaAPIKey), input.ClearCaptchaAPIKey); err != nil {
+	if err := s.mgr.SaveSettingsWithSecret(r.Context(), settings, strings.TrimSpace(input.CaptchaAPIKey), input.ClearCaptchaAPIKey); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -752,7 +752,7 @@ func (s *Server) handleSaveRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncRuns(w http.ResponseWriter, r *http.Request) {
-	runs, err := s.mgr.Store().ListSyncRuns(intQuery(r, "limit", 50))
+	runs, err := s.mgr.Store().ListSyncRuns(r.Context(), intQuery(r, "limit", 50))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -764,13 +764,13 @@ func (s *Server) handleSyncRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
-	sites, err := s.mgr.Store().BackupSites()
+	sites, err := s.mgr.Store().BackupSites(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	daily, _ := s.mgr.Store().AllDailyTotals()
-	models, _ := s.mgr.Store().ListModels()
+	daily, _ := s.mgr.Store().AllDailyTotals(r.Context())
+	models, _ := s.mgr.Store().ListModels(r.Context())
 	rulesRaw, _ := os.ReadFile(filepath.Join(s.dataDir, "domain_rules.json"))
 	writeOK(w, map[string]any{
 		"exported_at": store.NowISO(),

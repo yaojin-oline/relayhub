@@ -13,10 +13,25 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db           *sql.DB
+	queryTimeout time.Duration
 }
 
-func Open(path string) (*Store, error) {
+type Options struct {
+	Path         string
+	QueryTimeout time.Duration
+}
+
+func (s *Store) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := s.queryTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+func Open(ctx context.Context, options Options) (*Store, error) {
+	path := options.Path
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -45,10 +60,10 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 	db.SetConnMaxLifetime(time.Hour)
-	if err := db.Ping(); err != nil {
+	if err := db.PingContext(ctx); err != nil {
 		return nil, err
 	}
-	if err := migrate.Apply(context.Background(), db, func(ctx context.Context, tx *sql.Tx, version int) error {
+	if err := migrate.Apply(ctx, db, func(ctx context.Context, tx *sql.Tx, version int) error {
 		if version != 2 {
 			return nil
 		}
@@ -65,7 +80,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	ready = true
-	return &Store{db: db}, nil
+	return &Store{db: db, queryTimeout: options.QueryTimeout}, nil
 }
 
 // ensureColumn adds a column to an existing table when it is missing. SQLite
@@ -98,4 +113,4 @@ func ensureColumn(ctx context.Context, db *sql.Tx, table, column, decl string) e
 	return err
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close(ctx context.Context) error { return s.db.Close() }

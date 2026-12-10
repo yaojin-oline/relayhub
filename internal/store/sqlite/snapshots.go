@@ -1,11 +1,15 @@
 package sqlite
 
+import "context"
+
 import (
 	"relayhub/internal/model"
 )
 
-func (s *Store) InsertSnapshot(snap *model.Snapshot) error {
-	res, err := s.db.Exec(`INSERT INTO snapshots(site_id,ts,balance,balance_cny,quota,used_quota,
+func (s *Store) InsertSnapshot(ctx context.Context, snap *model.Snapshot) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	res, err := s.db.ExecContext(ctx, `INSERT INTO snapshots(site_id,ts,balance,balance_cny,quota,used_quota,
 		today_used,today_used_cny,week_used,week_used_cny,total_used,total_used_cny,
 		request_count,checkin_enabled,checked_in_today,raw_json)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -20,13 +24,17 @@ func (s *Store) InsertSnapshot(snap *model.Snapshot) error {
 	return nil
 }
 
-func (s *Store) LatestSnapshots() (map[int64]model.Snapshot, error) {
-	return s.latestSnapshots(false, 0)
+func (s *Store) LatestSnapshots(ctx context.Context) (map[int64]model.Snapshot, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	return s.latestSnapshots(ctx, false, 0)
 }
 
 // LatestSnapshot only reads the requested site's newest snapshot.
-func (s *Store) LatestSnapshot(siteID int64) (*model.Snapshot, error) {
-	snaps, err := s.latestSnapshots(true, siteID)
+func (s *Store) LatestSnapshot(ctx context.Context, siteID int64) (*model.Snapshot, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	snaps, err := s.latestSnapshots(ctx, true, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +44,9 @@ func (s *Store) LatestSnapshot(siteID int64) (*model.Snapshot, error) {
 	return nil, nil
 }
 
-func (s *Store) latestSnapshots(single bool, siteID int64) (map[int64]model.Snapshot, error) {
+func (s *Store) latestSnapshots(ctx context.Context, single bool, siteID int64) (map[int64]model.Snapshot, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
 	query := `SELECT s.* FROM snapshots s
 		JOIN sites t ON s.id=(SELECT id FROM snapshots WHERE site_id=t.id ORDER BY id DESC LIMIT 1)`
 	var args []any
@@ -44,7 +54,7 @@ func (s *Store) latestSnapshots(single bool, siteID int64) (map[int64]model.Snap
 		query = `SELECT * FROM snapshots WHERE site_id=? ORDER BY id DESC LIMIT 1`
 		args = append(args, siteID)
 	}
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +76,9 @@ func (s *Store) latestSnapshots(single bool, siteID int64) (map[int64]model.Snap
 	return out, rows.Err()
 }
 
-func (s *Store) PruneSnapshots(beforeISO string) error {
-	_, err := s.db.Exec(`DELETE FROM snapshots WHERE ts < ?`, beforeISO)
+func (s *Store) PruneSnapshots(ctx context.Context, beforeISO string) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	_, err := s.db.ExecContext(ctx, `DELETE FROM snapshots WHERE ts < ?`, beforeISO)
 	return err
 }

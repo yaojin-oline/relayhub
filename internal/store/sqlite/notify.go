@@ -1,5 +1,7 @@
 package sqlite
 
+import "context"
+
 import (
 	"crypto/sha256"
 	"database/sql"
@@ -19,11 +21,11 @@ var ErrBindingConflict = errors.New("该通知对象已绑定其他用户")
 func codeHash(code string) string { h := sha256.Sum256([]byte(code)); return hex.EncodeToString(h[:]) }
 
 // checkNotifyRate runs under the same write transaction as code verification.
-func checkNotifyRate(tx *sql.Tx, actor string, now time.Time, limit int) error {
+func checkNotifyRate(ctx context.Context, tx *sql.Tx, actor string, now time.Time, limit int) error {
 	window := now.Unix() / 60
 	var old int64
 	var n int
-	err := tx.QueryRow(`SELECT window,attempts FROM notify_attempt_limit WHERE actor=?`, actor).Scan(&old, &n)
+	err := tx.QueryRowContext(ctx, `SELECT window,attempts FROM notify_attempt_limit WHERE actor=?`, actor).Scan(&old, &n)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -33,37 +35,43 @@ func checkNotifyRate(tx *sql.Tx, actor string, now time.Time, limit int) error {
 	if n >= limit {
 		return ErrBindingRate
 	}
-	_, err = tx.Exec(`INSERT INTO notify_attempt_limit(actor,window,attempts) VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE SET window=excluded.window,attempts=excluded.attempts`, actor, window, n+1)
+	_, err = tx.ExecContext(ctx, `INSERT INTO notify_attempt_limit(actor,window,attempts) VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE SET window=excluded.window,attempts=excluded.attempts`, actor, window, n+1)
 	return err
 }
 
-func (s *Store) CreateNotifyChallenge(id string, userID int64, channel, address, code string, now time.Time) error {
-	tx, err := s.db.Begin()
+func (s *Store) CreateNotifyChallenge(ctx context.Context, id string, userID int64, channel, address, code string, now time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err = checkNotifyRate(tx, fmt.Sprintf("issue:%d:%s", userID, channel), now, 3); err != nil {
+	if err = checkNotifyRate(ctx, tx, fmt.Sprintf("issue:%d:%s", userID, channel), now, 3); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`UPDATE notify_challenge SET revoked_at=? WHERE user_id=? AND channel=? AND used_at IS NULL AND revoked_at IS NULL`, now.Unix(), userID, channel); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE notify_challenge SET revoked_at=? WHERE user_id=? AND channel=? AND used_at IS NULL AND revoked_at IS NULL`, now.Unix(), userID, channel); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`INSERT INTO notify_challenge(id,user_id,channel,address,code_hash,expires_at,created_at) VALUES(?,?,?,?,?,?,?)`, id, userID, channel, address, codeHash(code), now.Add(10*time.Minute).Unix(), now.Unix()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO notify_challenge(id,user_id,channel,address,code_hash,expires_at,created_at) VALUES(?,?,?,?,?,?,?)`, id, userID, channel, address, codeHash(code), now.Add(10*time.Minute).Unix(), now.Unix()); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Store) RevokeNotifyChallenge(userID int64, channel string, now time.Time) error {
-	_, err := s.db.Exec(`UPDATE notify_challenge SET revoked_at=? WHERE user_id=? AND channel=? AND revoked_at IS NULL`, now.Unix(), userID, channel)
+func (s *Store) RevokeNotifyChallenge(ctx context.Context, userID int64, channel string, now time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	_, err := s.db.ExecContext(ctx, `UPDATE notify_challenge SET revoked_at=? WHERE user_id=? AND channel=? AND revoked_at IS NULL`, now.Unix(), userID, channel)
 	return err
 }
 
 // VerifyNotifyCode never persists plaintext codes. Exact repeated submissions by
 // the same recipient are idempotent; they cannot move a consumed code elsewhere.
-func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string, userID int64, now time.Time) (int64, error) {
-	tx, err := s.db.Begin()
+func (s *Store) VerifyNotifyCode(ctx context.Context, channel, id, code, address, group, actor string, userID int64, now time.Time) (int64, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -74,10 +82,10 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 		}
 		return 0, e
 	}
-	if err = checkNotifyRate(tx, "verify:"+actor, now, 5); err != nil {
+	if err = checkNotifyRate(ctx, tx, "verify:"+actor, now, 5); err != nil {
 		return commitErr(err)
 	}
-	if err = checkNotifyRate(tx, "verify:global", now, 100); err != nil {
+	if err = checkNotifyRate(ctx, tx, "verify:global", now, 100); err != nil {
 		return commitErr(err)
 	}
 	var cid, storedAddress, hash string
@@ -87,7 +95,7 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 	// A repeated QQ submission after a successful binding is idempotent.
 	if channel == "qq" {
 		var existing int64
-		err = tx.QueryRow(`SELECT user_id FROM notify_challenge WHERE channel=? AND code_hash=? AND used_at IS NOT NULL ORDER BY used_at DESC LIMIT 1`, channel, codeHash(code)).Scan(&existing)
+		err = tx.QueryRowContext(ctx, `SELECT user_id FROM notify_challenge WHERE channel=? AND code_hash=? AND used_at IS NOT NULL ORDER BY used_at DESC LIMIT 1`, channel, codeHash(code)).Scan(&existing)
 		if err == nil {
 			if err = tx.Commit(); err != nil {
 				return 0, err
@@ -104,7 +112,7 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 		query = `SELECT id,user_id,address,code_hash,expires_at,used_at,revoked_at,attempts FROM notify_challenge WHERE channel=? AND id=? AND user_id=?`
 		args = []any{channel, id, userID}
 	}
-	err = tx.QueryRow(query, args...).Scan(&cid, &uid, &storedAddress, &hash, &expires, &used, &revoked, &attempts)
+	err = tx.QueryRowContext(ctx, query, args...).Scan(&cid, &uid, &storedAddress, &hash, &expires, &used, &revoked, &attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return commitErr(ErrBindingCode)
 	}
@@ -115,7 +123,7 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 		return commitErr(ErrBindingCode)
 	}
 	if hash != codeHash(code) {
-		_, err = tx.Exec(`UPDATE notify_challenge SET attempts=attempts+1 WHERE id=?`, cid)
+		_, err = tx.ExecContext(ctx, `UPDATE notify_challenge SET attempts=attempts+1 WHERE id=?`, cid)
 		if err != nil {
 			return 0, err
 		}
@@ -127,7 +135,7 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 	}
 	if used.Valid {
 		var existing int64
-		err = tx.QueryRow(`SELECT user_id FROM user_notify_binding WHERE user_id=? AND channel=? AND address=? AND group_id=? AND verified_at IS NOT NULL`, uid, channel, address, group).Scan(&existing)
+		err = tx.QueryRowContext(ctx, `SELECT user_id FROM user_notify_binding WHERE user_id=? AND channel=? AND address=? AND group_id=? AND verified_at IS NOT NULL`, uid, channel, address, group).Scan(&existing)
 		if err != nil {
 			return commitErr(ErrBindingCode)
 		}
@@ -137,18 +145,18 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 		return existing, nil
 	}
 	var other int64
-	err = tx.QueryRow(`SELECT user_id FROM user_notify_binding WHERE channel=? AND address=? AND group_id=?`, channel, address, group).Scan(&other)
+	err = tx.QueryRowContext(ctx, `SELECT user_id FROM user_notify_binding WHERE channel=? AND address=? AND group_id=?`, channel, address, group).Scan(&other)
 	if err == nil && other != uid {
 		return commitErr(ErrBindingConflict)
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	_, err = tx.Exec(`INSERT INTO user_notify_binding(user_id,channel,address,verify_code,verified_at,created_at,group_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,channel) DO UPDATE SET address=excluded.address,verify_code=excluded.verify_code,verified_at=excluded.verified_at,group_id=excluded.group_id`, uid, channel, address, codeHash(code), now.Unix(), now.Unix(), group)
+	_, err = tx.ExecContext(ctx, `INSERT INTO user_notify_binding(user_id,channel,address,verify_code,verified_at,created_at,group_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,channel) DO UPDATE SET address=excluded.address,verify_code=excluded.verify_code,verified_at=excluded.verified_at,group_id=excluded.group_id`, uid, channel, address, codeHash(code), now.Unix(), now.Unix(), group)
 	if err != nil {
 		return 0, err
 	}
-	if _, err = tx.Exec(`UPDATE notify_challenge SET used_at=? WHERE id=?`, now.Unix(), cid); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE notify_challenge SET used_at=? WHERE id=?`, now.Unix(), cid); err != nil {
 		return 0, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -157,8 +165,10 @@ func (s *Store) VerifyNotifyCode(channel, id, code, address, group, actor string
 	return uid, nil
 }
 
-func (s *Store) NotifyBindings(userID int64) ([]model.NotifyBinding, error) {
-	rows, err := s.db.Query(`SELECT user_id,channel,address,verified_at,created_at FROM user_notify_binding WHERE user_id=?`, userID)
+func (s *Store) NotifyBindings(ctx context.Context, userID int64) ([]model.NotifyBinding, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id,channel,address,verified_at,created_at FROM user_notify_binding WHERE user_id=?`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +184,10 @@ func (s *Store) NotifyBindings(userID int64) ([]model.NotifyBinding, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) UnbindNotify(userID int64, channel string, now time.Time) error {
-	tx, err := s.db.Begin()
+func (s *Store) UnbindNotify(ctx context.Context, userID int64, channel string, now time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -185,7 +197,7 @@ func (s *Store) UnbindNotify(userID int64, channel string, now time.Time) error 
 		`UPDATE notify_challenge SET revoked_at=1 WHERE user_id=? AND channel=?`,
 		`UPDATE notify_delivery SET status='skipped',reason='unbound' WHERE event_id IN (SELECT id FROM notify_event WHERE user_id=?) AND channel=? AND status='pending'`,
 	} {
-		if _, err = tx.Exec(q, userID, channel); err != nil {
+		if _, err = tx.ExecContext(ctx, q, userID, channel); err != nil {
 			return err
 		}
 	}
@@ -194,33 +206,35 @@ func (s *Store) UnbindNotify(userID int64, channel string, now time.Time) error 
 
 // ReserveNotification atomically performs idempotency, dedupe-window and daily
 // quota checks, then snapshots verified destinations into durable deliveries.
-func (s *Store) ReserveNotification(n model.Notification, cfg model.Settings, now time.Time) (string, error) {
-	tx, err := s.db.Begin()
+func (s *Store) ReserveNotification(ctx context.Context, n model.Notification, cfg model.Settings, now time.Time) (string, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
 	var exists int
-	if err = tx.QueryRow(`SELECT count(*) FROM notify_event WHERE user_id=? AND day=? AND level=? AND category=? AND site_id=?`, n.UserID, n.Event.Day, n.Event.Level, n.Event.Category, n.SiteID).Scan(&exists); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM notify_event WHERE user_id=? AND day=? AND level=? AND category=? AND site_id=?`, n.UserID, n.Event.Day, n.Event.Level, n.Event.Category, n.SiteID).Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists > 0 {
 		return "duplicate", nil
 	}
 	status, reason := "queued", ""
-	if err = tx.QueryRow(`SELECT count(*) FROM notify_event WHERE user_id=? AND level=? AND category=? AND site_id=? AND status IN ('queued','pending','sent','failed') AND created_at>?`, n.UserID, n.Event.Level, n.Event.Category, n.SiteID, now.Add(-time.Duration(cfg.NotifyDedupeMinutes)*time.Minute).Unix()).Scan(&exists); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM notify_event WHERE user_id=? AND level=? AND category=? AND site_id=? AND status IN ('queued','pending','sent','failed') AND created_at>?`, n.UserID, n.Event.Level, n.Event.Category, n.SiteID, now.Add(-time.Duration(cfg.NotifyDedupeMinutes)*time.Minute).Unix()).Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists > 0 {
 		status, reason = "skipped", "dedupe_window"
 	}
-	if err = tx.QueryRow(`SELECT count(*) FROM notify_event WHERE user_id=? AND quota_day=? AND status IN ('queued','pending','sent','failed')`, n.UserID, model.LocalDay(now)).Scan(&exists); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM notify_event WHERE user_id=? AND quota_day=? AND status IN ('queued','pending','sent','failed')`, n.UserID, model.LocalDay(now)).Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists >= cfg.NotifyDailyLimit {
 		status, reason = "skipped", "daily_limit"
 	}
-	rows, err := tx.Query(`SELECT channel,address,group_id,verified_at FROM user_notify_binding WHERE user_id=? AND verified_at IS NOT NULL`, n.UserID)
+	rows, err := tx.QueryContext(ctx, `SELECT channel,address,group_id,verified_at FROM user_notify_binding WHERE user_id=? AND verified_at IS NOT NULL`, n.UserID)
 	if err != nil {
 		return "", err
 	}
@@ -251,7 +265,7 @@ func (s *Store) ReserveNotification(n model.Notification, cfg model.Settings, no
 	if err != nil {
 		return "", err
 	}
-	result, err := tx.Exec(`INSERT INTO notify_event(user_id,day,level,category,site_id,payload,status,reason,created_at,quota_day) VALUES(?,?,?,?,?,?,?,?,?,?)`, n.UserID, n.Event.Day, n.Event.Level, n.Event.Category, n.SiteID, string(raw), status, reason, now.Unix(), model.LocalDay(now))
+	result, err := tx.ExecContext(ctx, `INSERT INTO notify_event(user_id,day,level,category,site_id,payload,status,reason,created_at,quota_day) VALUES(?,?,?,?,?,?,?,?,?,?)`, n.UserID, n.Event.Day, n.Event.Level, n.Event.Category, n.SiteID, string(raw), status, reason, now.Unix(), model.LocalDay(now))
 	if err != nil {
 		return "", err
 	}
@@ -261,7 +275,7 @@ func (s *Store) ReserveNotification(n model.Notification, cfg model.Settings, no
 	}
 	if status == "queued" {
 		for _, d := range destinations {
-			if _, err = tx.Exec(`INSERT INTO notify_delivery(event_id,channel,address,group_id,binding_at) VALUES(?,?,?,?,?)`, eventID, d.channel, d.address, d.group, d.at); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO notify_delivery(event_id,channel,address,group_id,binding_at) VALUES(?,?,?,?,?)`, eventID, d.channel, d.address, d.group, d.at); err != nil {
 				return "", err
 			}
 		}
@@ -284,8 +298,10 @@ type NotifyDelivery struct {
 	ReplySeq                  int
 }
 
-func (s *Store) DueNotifications(now time.Time) ([]NotifyDelivery, error) {
-	rows, err := s.db.Query(`SELECT d.id,e.id,e.user_id,e.site_id,e.payload,d.channel,d.address,d.group_id,d.attempts,d.reply_id,d.reply_seq FROM notify_delivery d JOIN notify_event e ON e.id=d.event_id WHERE d.status='pending' AND d.next_attempt<=? ORDER BY d.id LIMIT 64`, now.Unix())
+func (s *Store) DueNotifications(ctx context.Context, now time.Time) ([]NotifyDelivery, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT d.id,e.id,e.user_id,e.site_id,e.payload,d.channel,d.address,d.group_id,d.attempts,d.reply_id,d.reply_seq FROM notify_delivery d JOIN notify_event e ON e.id=d.event_id WHERE d.status='pending' AND d.next_attempt<=? ORDER BY d.id LIMIT 64`, now.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -305,27 +321,35 @@ func (s *Store) DueNotifications(now time.Time) ([]NotifyDelivery, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) DeliveryStillBound(d NotifyDelivery) (bool, error) {
+func (s *Store) DeliveryStillBound(ctx context.Context, d NotifyDelivery) (bool, error) {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
 	var n int
-	err := s.db.QueryRow(`SELECT count(*) FROM user_notify_binding b JOIN notify_delivery d ON d.channel=b.channel AND d.address=b.address AND d.group_id=b.group_id AND d.binding_at=b.verified_at JOIN notify_event e ON e.id=d.event_id AND e.user_id=b.user_id WHERE d.id=?`, d.ID).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM user_notify_binding b JOIN notify_delivery d ON d.channel=b.channel AND d.address=b.address AND d.group_id=b.group_id AND d.binding_at=b.verified_at JOIN notify_event e ON e.id=d.event_id AND e.user_id=b.user_id WHERE d.id=?`, d.ID).Scan(&n)
 	return n > 0, err
 }
 
-func (s *Store) FinishNotification(id int64, status, reason string, attempts int, next time.Time) error {
-	_, err := s.db.Exec(`UPDATE notify_delivery SET status=?,reason=?,attempts=?,next_attempt=? WHERE id=? AND status='pending'`, status, reason, attempts, next.Unix(), id)
+func (s *Store) FinishNotification(ctx context.Context, id int64, status, reason string, attempts int, next time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	_, err := s.db.ExecContext(ctx, `UPDATE notify_delivery SET status=?,reason=?,attempts=?,next_attempt=? WHERE id=? AND status='pending'`, status, reason, attempts, next.Unix(), id)
 	return err
 }
 
-func (s *Store) RememberQQReply(address, group, msgID string, expires time.Time) error {
-	_, err := s.db.Exec(`INSERT INTO notify_qq_reply(address,group_id,msg_id,expires_at) VALUES(?,?,?,?) ON CONFLICT(address,group_id) DO UPDATE SET msg_id=excluded.msg_id,expires_at=excluded.expires_at,seq=0 WHERE excluded.msg_id!=notify_qq_reply.msg_id`, address, group, msgID, expires.Unix())
+func (s *Store) RememberQQReply(ctx context.Context, address, group, msgID string, expires time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO notify_qq_reply(address,group_id,msg_id,expires_at) VALUES(?,?,?,?) ON CONFLICT(address,group_id) DO UPDATE SET msg_id=excluded.msg_id,expires_at=excluded.expires_at,seq=0 WHERE excluded.msg_id!=notify_qq_reply.msg_id`, address, group, msgID, expires.Unix())
 	return err
 }
 
 var ErrQQReplyUnavailable = errors.New("等待用户消息以获得被动回复凭据")
 
 // ReserveQQReply keeps a delivery's msg_id+msg_seq stable across HTTP retries.
-func (s *Store) ReserveQQReply(d *NotifyDelivery, now time.Time) error {
-	tx, err := s.db.Begin()
+func (s *Store) ReserveQQReply(ctx context.Context, d *NotifyDelivery, now time.Time) error {
+	ctx, cancel := s.operationContext(ctx)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -333,7 +357,7 @@ func (s *Store) ReserveQQReply(d *NotifyDelivery, now time.Time) error {
 	var msg string
 	var expires int64
 	var seq int
-	err = tx.QueryRow(`SELECT msg_id,expires_at,seq FROM notify_qq_reply WHERE address=? AND group_id=?`, d.Address, d.GroupID).Scan(&msg, &expires, &seq)
+	err = tx.QueryRowContext(ctx, `SELECT msg_id,expires_at,seq FROM notify_qq_reply WHERE address=? AND group_id=?`, d.Address, d.GroupID).Scan(&msg, &expires, &seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrQQReplyUnavailable
 	}
@@ -350,11 +374,11 @@ func (s *Store) ReserveQQReply(d *NotifyDelivery, now time.Time) error {
 		return ErrQQReplyUnavailable
 	}
 	seq++
-	if _, err = tx.Exec(`UPDATE notify_qq_reply SET seq=? WHERE address=? AND group_id=?`, seq, d.Address, d.GroupID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE notify_qq_reply SET seq=? WHERE address=? AND group_id=?`, seq, d.Address, d.GroupID); err != nil {
 		return err
 	}
 	if d.ID > 0 {
-		if _, err = tx.Exec(`UPDATE notify_delivery SET reply_id=?,reply_seq=? WHERE id=?`, msg, seq, d.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE notify_delivery SET reply_id=?,reply_seq=? WHERE id=?`, msg, seq, d.ID); err != nil {
 			return err
 		}
 	}
