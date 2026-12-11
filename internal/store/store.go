@@ -22,7 +22,7 @@ type Store struct {
 	db *sql.DB
 }
 
-const schema = `
+var schema = fmt.Sprintf(`
 CREATE TABLE IF NOT EXISTS sites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL DEFAULT '',
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS sites (
     account TEXT NOT NULL,
     password_enc TEXT NOT NULL DEFAULT '',
     currency_rate REAL NOT NULL DEFAULT 1.0,
-    quota_per_unit REAL NOT NULL DEFAULT 500000,
+    quota_per_unit REAL NOT NULL DEFAULT %d,
     session_enc TEXT NOT NULL DEFAULT '',
     access_token TEXT NOT NULL DEFAULT '',
     token_type TEXT NOT NULL DEFAULT 'Bearer',
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS profile_days (
     accepted INTEGER NOT NULL DEFAULT 0,
     evaluated_at TEXT NOT NULL
 );
-`
+`, model.DefaultQuotaPerUnit)
 
 func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -282,7 +282,7 @@ func (s *Store) GetSettings() (model.Settings, error) {
 		settings.MaxPagesPerSync = 100
 	}
 	if settings.ProfileThreshold <= 0 {
-		settings.ProfileThreshold = 1.5
+		settings.ProfileThreshold = model.DefaultProfileThreshold
 	}
 	if settings.ProfileMinSamples <= 0 {
 		settings.ProfileMinSamples = 3

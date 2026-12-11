@@ -245,3 +245,16 @@ func TestConcurrentUsageInserts(t *testing.T) {
 		t.Fatalf("incomplete concurrent inserts: cost=%v err=%v", cost, err)
 	}
 }
+
+func TestProfileThresholdStoredFallbackMatchesDefault(t *testing.T) {
+	st := testStore(t)
+	for _, raw := range []string{`{}`, `{"profile_threshold":0}`, `{"profile_threshold":-1}`} {
+		if err := st.SetKV("app_settings", raw); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := st.GetSettings()
+		if err != nil || settings.ProfileThreshold != model.DefaultSettings().ProfileThreshold {
+			t.Fatalf("inconsistent stored default for %s: %+v %v", raw, settings, err)
+		}
+	}
+}

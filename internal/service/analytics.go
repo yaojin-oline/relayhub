@@ -320,7 +320,7 @@ func (m *Manager) computeProfile() (model.ProfileState, []ProfileDay, []model.Da
 	settings := m.Settings()
 	threshold := settings.ProfileThreshold
 	if threshold <= 0 {
-		threshold = 2.0
+		threshold = model.DefaultProfileThreshold
 	}
 	warningThreshold := settings.ProfileWarningThreshold
 	if warningThreshold <= 0 || warningThreshold >= threshold {
@@ -667,14 +667,26 @@ func (m *Manager) Analysis() (*Analysis, error) {
 	if len(days) > 60 {
 		a.Daily = days[len(days)-60:]
 	}
-	a.TopModels, _ = m.store.TopModels(monthStart, endDay, 10)
-	siteUsage, _ := m.store.TopSites(monthStart, endDay, 5)
-	sites, _ := m.store.ListSites()
+	a.TopModels, err = m.store.TopModels(monthStart, endDay, 10)
+	if err != nil {
+		return nil, fmt.Errorf("模型排行查询失败: %w", err)
+	}
+	siteUsage, err := m.store.TopSites(monthStart, endDay, 5)
+	if err != nil {
+		return nil, fmt.Errorf("站点排行查询失败: %w", err)
+	}
+	sites, err := m.store.ListSites()
+	if err != nil {
+		return nil, fmt.Errorf("站点列表查询失败: %w", err)
+	}
 	siteByID := map[int64]model.Site{}
 	for _, site := range sites {
 		siteByID[site.ID] = site
 	}
-	latest, _ := m.store.LatestSnapshots()
+	latest, err := m.store.LatestSnapshots()
+	if err != nil {
+		return nil, fmt.Errorf("站点快照查询失败: %w", err)
+	}
 	for _, usage := range siteUsage {
 		site, ok := siteByID[usage.SiteID]
 		if !ok {

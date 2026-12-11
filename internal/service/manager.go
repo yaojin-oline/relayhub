@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -39,6 +41,7 @@ type Manager struct {
 	dataDir       string
 
 	mu                         sync.RWMutex
+	rulesMu                    sync.Mutex
 	settingsMu                 sync.Mutex // Serializes persisted settings with their in-memory copy.
 	settings                   model.Settings
 	rules                      *adapters.RuleBook
@@ -47,6 +50,12 @@ type Manager struct {
 	hostGates                  map[string]*hostGate
 	perfCache                  perfCache
 	modelSquareSettingsChanged chan struct{}
+	schedulerLifecycle         sync.Mutex
+	schedulerWG                sync.WaitGroup
+	schedulerCancel            context.CancelFunc
+	schedulerStarted           bool
+	closed                     bool
+	closeOnce                  sync.Once
 }
 
 type SiteInput struct {
@@ -137,18 +146,26 @@ func NewManager(st *store.Store, keyring *secure.Keyring, dataDir string) (*Mana
 }
 
 func (m *Manager) Close() {
-	if m.notifications != nil {
-		m.notifications.close()
-	}
-	m.evictAllClients()
+	m.closeOnce.Do(func() {
+		m.schedulerLifecycle.Lock()
+		m.closed = true
+		if m.schedulerCancel != nil {
+			m.schedulerCancel()
+		}
+		m.schedulerLifecycle.Unlock()
+		m.schedulerWG.Wait()
+		if m.notifications != nil {
+			m.notifications.close()
+		}
+		m.evictAllClients()
+	})
 }
 
 func loadRules(dataDir string) (*adapters.RuleBook, error) {
 	path := dataDir + "/domain_rules.json"
 	book, err := adapters.LoadRules(path)
 	if err != nil {
-		log.Printf("域名规则加载失败，已忽略: %v", err)
-		return adapters.EmptyRuleBook(), nil
+		return nil, fmt.Errorf("域名规则加载失败: %w", err)
 	}
 	return book, nil
 }
@@ -234,6 +251,9 @@ func (m *Manager) RefreshProxyPool(ctx context.Context) (int, int, error) {
 	m.mu.Lock()
 	m.settings = settings
 	m.mu.Unlock()
+	if m.notifications != nil {
+		m.notifications.settingsChanged()
+	}
 	m.evictAllClients()
 	entries := netx.ParseProxyList(settings.Proxy, settings.ProxyNodes, settings.ProxySubContent)
 	unsupported := 0
@@ -276,6 +296,9 @@ func (m *Manager) ReloadSettings() error {
 	m.mu.Lock()
 	m.settings = settings
 	m.mu.Unlock()
+	if m.notifications != nil {
+		m.notifications.settingsChanged()
+	}
 	m.evictAllClients()
 	return nil
 }
@@ -328,6 +351,9 @@ func (m *Manager) SaveSettingsWithSecret(settings model.Settings, newKey string,
 	m.mu.Lock()
 	m.settings = settings
 	m.mu.Unlock()
+	if m.notifications != nil {
+		m.notifications.settingsChanged()
+	}
 	m.evictAllClients()
 	if settings.ModelSquareIntervalMinutes != current.ModelSquareIntervalMinutes {
 		select {
@@ -339,8 +365,45 @@ func (m *Manager) SaveSettingsWithSecret(settings model.Settings, newKey string,
 }
 
 func (m *Manager) ReloadRules() error {
+	m.rulesMu.Lock()
+	defer m.rulesMu.Unlock()
 	book, err := loadRules(m.dataDir)
 	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.rules = book
+	m.mu.Unlock()
+	return nil
+}
+
+// SaveRules publishes only a fully validated, durably written rule book.
+func (m *Manager) SaveRules(data []byte) error {
+	book, err := adapters.ParseRules(data)
+	if err != nil {
+		return err
+	}
+	m.rulesMu.Lock()
+	defer m.rulesMu.Unlock()
+	file, err := os.CreateTemp(m.dataDir, ".domain_rules-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := file.Chmod(0o644); err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(file.Name(), filepath.Join(m.dataDir, "domain_rules.json")); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -498,7 +561,7 @@ func (m *Manager) AddSite(ctx context.Context, input SiteInput) (*SiteView, stri
 		MetaJSON:     "{}",
 	}
 	if site.QuotaPerUnit <= 0 {
-		site.QuotaPerUnit = 500000
+		site.QuotaPerUnit = model.DefaultQuotaPerUnit
 	}
 	if _, err := m.store.CreateSite(site); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {

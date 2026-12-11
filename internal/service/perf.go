@@ -544,7 +544,7 @@ func (m *Manager) fetchSitePerfSummaryCached(
 	if m.perfCache.bySite == nil {
 		m.perfCache.bySite = map[string]*sitePerfEntry{}
 	}
-	cached := m.perfCache.bySite[cKey]
+	cached := cloneSitePerfEntry(m.perfCache.bySite[cKey])
 	if cached != nil {
 		if now.Before(cached.unsupportedUntil) || now.Before(cached.retryAfter) {
 			clone := cloneSitePerfEntry(cached)

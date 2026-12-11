@@ -22,6 +22,13 @@ type schedulerState struct {
 }
 
 func (m *Manager) StartScheduler(ctx context.Context) {
+	m.schedulerLifecycle.Lock()
+	defer m.schedulerLifecycle.Unlock()
+	if m.closed || m.schedulerStarted || ctx.Err() != nil {
+		return
+	}
+	m.schedulerStarted = true
+	ctx, m.schedulerCancel = context.WithCancel(ctx)
 	if m.notifications != nil {
 		m.notifications.start(ctx)
 	}
@@ -29,7 +36,9 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 	state := &schedulerState{lastPruneDay: model.LocalDay(time.Now()), lastModelDay: lastModelDay}
 	m.pruneOldData()
 	initialSyncDone := make(chan struct{})
+	m.schedulerWG.Add(2)
 	go func() {
+		defer m.schedulerWG.Done()
 		select {
 		case <-ctx.Done():
 			return
@@ -38,6 +47,7 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 		m.newModelSquareScheduler().run(ctx, m.modelSquareSettingsChanged)
 	}()
 	go func() {
+		defer m.schedulerWG.Done()
 		select {
 		case <-time.After(5 * time.Second):
 		case <-ctx.Done():
@@ -106,7 +116,7 @@ func (m *Manager) runScheduledSync(ctx context.Context, state *schedulerState) {
 	state.syncing = true
 	state.lastSync = time.Now()
 	state.mu.Unlock()
-	go func() {
+	m.startSchedulerTask(ctx, func() {
 		defer func() {
 			state.mu.Lock()
 			state.syncing = false
@@ -114,7 +124,7 @@ func (m *Manager) runScheduledSync(ctx context.Context, state *schedulerState) {
 		}()
 		results := m.SyncAll(ctx, SyncOptions{})
 		logSchedulerSync("round sync", results)
-	}()
+	})
 }
 
 func logSchedulerSync(phase string, results []SyncResult) {
@@ -190,7 +200,7 @@ func (m *Manager) maybeSyncModels(ctx context.Context, state *schedulerState) {
 	state.lastModelDay = today
 	_ = m.store.SetKV("last_model_sync_day", today)
 	state.mu.Unlock()
-	go func() {
+	m.startSchedulerTask(ctx, func() {
 		defer func() {
 			state.mu.Lock()
 			state.modelSyncing = false
@@ -198,5 +208,16 @@ func (m *Manager) maybeSyncModels(ctx context.Context, state *schedulerState) {
 		}()
 		results := m.SyncAllModels(ctx)
 		log.Printf("[scheduler] refreshed models for %d sites", len(results))
-	}()
+	})
+}
+
+// Serialize task registration against Close so Wait cannot race with Add.
+func (m *Manager) startSchedulerTask(ctx context.Context, run func()) {
+	m.schedulerLifecycle.Lock()
+	defer m.schedulerLifecycle.Unlock()
+	if m.closed || ctx.Err() != nil {
+		return
+	}
+	m.schedulerWG.Add(1)
+	go func() { defer m.schedulerWG.Done(); run() }()
 }

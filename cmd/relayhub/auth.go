@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -9,16 +10,15 @@ import (
 // basicAuth 为整个 HTTP 服务加一层 Basic Auth。
 //
 // 凭据来自环境变量 RELAYHUB_AUTH，格式 "user:pass"。
-// 为空或格式不合法时不启用（便于纯本机使用）。
+// 仅空字符串禁用认证；任何非法配置均返回错误。
 // 使用 subtle.ConstantTimeCompare 避免时序侧信道。
-func basicAuth(credential string, next http.Handler) http.Handler {
-	credential = strings.TrimSpace(credential)
+func basicAuth(credential string, next http.Handler) (http.Handler, error) {
 	if credential == "" {
-		return next
+		return next, nil
 	}
 	user, pass, ok := strings.Cut(credential, ":")
-	if !ok || strings.TrimSpace(user) == "" || pass == "" {
-		return next
+	if !ok || strings.TrimSpace(user) == "" || strings.TrimSpace(pass) == "" {
+		return nil, errors.New("RELAYHUB_AUTH 必须为非空用户名和密码，格式 user:pass")
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,5 +32,5 @@ func basicAuth(credential string, next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
-	})
+	}), nil
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,13 +75,15 @@ func qqText(e model.ProfileEvent) string {
 var qqTokenMu sync.Mutex
 var qqTokenCache struct {
 	app, token string
+	secretHash [32]byte
 	expires    time.Time
 }
 
 func qqAccessToken(ctx context.Context, s model.Settings, client *http.Client) (string, error) {
 	qqTokenMu.Lock()
 	defer qqTokenMu.Unlock()
-	if qqTokenCache.app == s.QQBotAppID && time.Until(qqTokenCache.expires) > time.Minute {
+	secretHash := sha256.Sum256([]byte(s.QQBotSecret))
+	if qqTokenCache.app == s.QQBotAppID && qqTokenCache.secretHash == secretHash && time.Until(qqTokenCache.expires) > time.Minute {
 		return qqTokenCache.token, nil
 	}
 	body, _ := json.Marshal(map[string]string{"appId": s.QQBotAppID, "clientSecret": s.QQBotSecret})
@@ -109,10 +112,10 @@ func qqAccessToken(ctx context.Context, s model.Settings, client *http.Client) (
 	if out.Code != 0 || out.Token == "" {
 		return "", errors.New("qq token rejected")
 	}
-	qqTokenCache = struct {
-		app, token string
-		expires    time.Time
-	}{s.QQBotAppID, out.Token, time.Now().Add(time.Duration(out.Expires) * time.Second)}
+	qqTokenCache.app = s.QQBotAppID
+	qqTokenCache.secretHash = secretHash
+	qqTokenCache.token = out.Token
+	qqTokenCache.expires = time.Now().Add(time.Duration(out.Expires) * time.Second)
 	return out.Token, nil
 }
 
@@ -202,11 +205,20 @@ func (q *qqBotGateway) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, err := websocket.DialConfig(cfg)
+	conn, err := cfg.DialContext(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	// Closing the socket interrupts Hello, writes, and the receive worker.
+	connectionCtx, cancel := context.WithCancel(ctx)
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		<-connectionCtx.Done()
+		_ = conn.SetDeadline(time.Now())
+		_ = conn.Close()
+	}()
+	defer func() { cancel(); <-watcherDone }()
 	conn.PayloadType = websocket.TextFrame
 	var hello struct {
 		Op int `json:"op"`
@@ -216,6 +228,9 @@ func (q *qqBotGateway) connect(ctx context.Context) error {
 	}
 	if err = websocket.JSON.Receive(conn, &hello); err != nil {
 		return err
+	}
+	if hello.Op != 10 || hello.D.Heartbeat <= 0 {
+		return errors.New("qq invalid Hello")
 	}
 	var auth map[string]any
 	if q.sessionID != "" && q.seq > 0 {
@@ -230,14 +245,21 @@ func (q *qqBotGateway) connect(ctx context.Context) error {
 	defer hb.Stop()
 	events := make(chan []byte, 8)
 	errs := make(chan error, 1)
+	receiverDone := make(chan struct{})
+	defer func() { cancel(); <-watcherDone; <-receiverDone }()
 	go func() {
+		defer close(receiverDone)
 		for {
 			var raw json.RawMessage
 			if e := websocket.JSON.Receive(conn, &raw); e != nil {
 				errs <- e
 				return
 			}
-			events <- raw
+			select {
+			case events <- raw:
+			case <-connectionCtx.Done():
+				return
+			}
 		}
 	}()
 	for {
@@ -245,7 +267,9 @@ func (q *qqBotGateway) connect(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-hb.C:
-			_ = websocket.JSON.Send(conn, map[string]any{"op": 1, "d": q.seq})
+			if err := websocket.JSON.Send(conn, map[string]any{"op": 1, "d": q.seq}); err != nil {
+				return err
+			}
 		case err := <-errs:
 			return err
 		case raw := <-events:

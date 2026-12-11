@@ -174,6 +174,11 @@ type Settings struct {
 	ModelSyncHour              int      `json:"model_sync_hour"`
 }
 
+const DefaultProfileThreshold = 2.0
+
+// DefaultQuotaPerUnit is the NewAPI quota conversion used when no site override exists.
+const DefaultQuotaPerUnit = 500000
+
 func DefaultSettings() Settings {
 	return Settings{
 		NotificationSettings:       DefaultNotificationSettings(),
@@ -185,7 +190,7 @@ func DefaultSettings() Settings {
 		AutoCheckin:                false,
 		PasswordChangeEnabled:      false,
 		ModelTagRegex:              `^\s*\[([^\]]+)\]\s*(.+?)\s*$`,
-		ProfileThreshold:           2.0,
+		ProfileThreshold:           DefaultProfileThreshold,
 		ProfileWarningThreshold:    1.3,
 		ProfileMinSamples:          3,
 		ProfileBaselineDays:        7,
