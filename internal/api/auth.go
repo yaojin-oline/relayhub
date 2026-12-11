@@ -49,7 +49,11 @@ func (s *Server) sessionUser(r *http.Request) (*model.User, error) {
 	if err != nil || id == 0 {
 		return nil, err
 	}
-	return s.mgr.Store().GetUser(r.Context(), id)
+	user, err := s.mgr.Store().GetUser(r.Context(), id)
+	if err != nil || user == nil || !user.Enabled {
+		return nil, err
+	}
+	return user, nil
 }
 
 func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) bool {
@@ -148,7 +152,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取用户失败")
 		return
 	}
-	if user == nil || !secure.CheckPassword(user.PasswordHash, in.Password) {
+	if user == nil || !user.Enabled || !secure.CheckPassword(user.PasswordHash, in.Password) {
 		s.recordLoginFailure(ip, time.Now())
 		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return

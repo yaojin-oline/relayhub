@@ -36,6 +36,18 @@ func (m *memoryStore) PruneAuthSessions(context.Context, string) error {
 func (m *memoryStore) CreateUser(context.Context, string, string, string) (int64, error) {
 	panic("unexpected mock call: CreateUser")
 }
+func (m *memoryStore) ListUsers(context.Context) ([]model.User, error) {
+	panic("unexpected mock call: ListUsers")
+}
+func (m *memoryStore) UpdateUser(context.Context, int64, string, string, bool) error {
+	panic("unexpected mock call: UpdateUser")
+}
+func (m *memoryStore) UpdateUserPassword(context.Context, int64, string) error {
+	panic("unexpected mock call: UpdateUserPassword")
+}
+func (m *memoryStore) DeleteUser(context.Context, int64) error {
+	panic("unexpected mock call: DeleteUser")
+}
 func (m *memoryStore) GetUserByUsername(context.Context, string) (*model.User, error) {
 	panic("unexpected mock call: GetUserByUsername")
 }

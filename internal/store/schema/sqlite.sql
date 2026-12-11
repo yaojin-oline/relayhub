@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'member',
+    enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
 

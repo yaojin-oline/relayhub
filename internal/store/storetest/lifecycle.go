@@ -3,6 +3,7 @@ package storetest
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -89,6 +90,67 @@ func testUsersAndAuthSessions(t *testing.T, open Opener) {
 	}
 	if got, err := st.GetAuthSession(ctx, "live"); err != nil || got != 0 {
 		t.Fatalf("deleted=%d err=%v", got, err)
+	}
+	if err := st.CreateAuthSession(ctx, "disable", uid, store.NowISO(), now.Add(time.Hour).Format(time.RFC3339), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateUser(ctx, uid, "renamed", "member", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetAuthSession(ctx, "disable"); err != nil || got != 0 {
+		t.Fatalf("disabled user's session=%d err=%v", got, err)
+	}
+	u, err = st.GetUser(ctx, uid)
+	if err != nil || u == nil || u.Username != "renamed" || u.Enabled {
+		t.Fatalf("updated user=%+v err=%v", u, err)
+	}
+	if err := st.UpdateUser(ctx, uid, "member", "member", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateAuthSession(ctx, "password", uid, store.NowISO(), now.Add(time.Hour).Format(time.RFC3339), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateUserPassword(ctx, uid, "new-hash"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetAuthSession(ctx, "password"); err != nil || got != 0 {
+		t.Fatalf("password change left session=%d err=%v", got, err)
+	}
+	site := &model.Site{BaseURL: "https://example.com", Account: "user-delete", Status: "active"}
+	if _, err := st.CreateSite(ctx, uid, site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.StartSyncRun(ctx, uid, "sync", &site.ID); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := st.GetSettings(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.SyncConcurrency = 7
+	if err := st.SaveSettings(ctx, uid, settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if user, err := st.GetUser(ctx, uid); err != nil || user != nil {
+		t.Fatalf("deleted user=%+v err=%v", user, err)
+	}
+	if sites, err := st.ListSites(ctx, uid); err != nil || len(sites) != 0 {
+		t.Fatalf("deleted user's sites=%+v err=%v", sites, err)
+	}
+	if runs, err := st.ListSyncRuns(ctx, uid, 10); err != nil || len(runs) != 0 {
+		t.Fatalf("deleted user's sync runs=%+v err=%v", runs, err)
+	}
+	if _, err := st.GetUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := st.CountUsers(ctx); err != nil || count != 1 {
+		t.Fatalf("users after delete=%d err=%v", count, err)
+	}
+	if err := st.DeleteUser(ctx, uid); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("delete missing user err=%v", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()

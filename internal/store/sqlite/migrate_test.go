@@ -82,7 +82,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 8 {
+	if cipher != "v1:unchanged" || count != 1 || version != 9 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 	if site, err := st.GetSite(ctx, 1, 17); err != nil || site == nil || site.Account != "legacy" {

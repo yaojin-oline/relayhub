@@ -20,6 +20,10 @@ type Store interface {
 	DeleteAuthSession(ctx context.Context, id string) error
 	PruneAuthSessions(ctx context.Context, before string) error
 	CreateUser(ctx context.Context, username, passwordHash, role string) (int64, error)
+	ListUsers(ctx context.Context) ([]model.User, error)
+	UpdateUser(ctx context.Context, id int64, username, role string, enabled bool) error
+	UpdateUserPassword(ctx context.Context, id int64, passwordHash string) error
+	DeleteUser(ctx context.Context, id int64) error
 	GetUserByUsername(ctx context.Context, username string) (*model.User, error)
 	GetUser(ctx context.Context, id int64) (*model.User, error)
 	CountUsers(ctx context.Context) (int, error)
