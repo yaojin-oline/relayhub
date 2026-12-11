@@ -32,6 +32,7 @@ func Run(t *testing.T, open Opener) {
 
 		{"UsersAndAuthSessions", testUsersAndAuthSessions},
 		{"Registration", testRegistration},
+		{"PasswordReset", testPasswordReset},
 		{"RegistrationLimitsAndConcurrency", testRegistrationLimitsAndConcurrency},
 		{"SiteLifecycleAndCredentials", testSiteLifecycleAndCredentials},
 		{"NestedSavepointRecovery", testNestedSavepointRecovery},

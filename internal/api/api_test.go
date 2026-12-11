@@ -93,6 +93,10 @@ func newMockUpstream(t *testing.T) *httptest.Server {
 }
 
 func newTestServer(t *testing.T) *Server {
+	return newTestServerWithInitialPassword(t, false)
+}
+
+func newTestServerWithInitialPassword(t *testing.T, initial bool) *Server {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "test.db")})
@@ -100,6 +104,15 @@ func newTestServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close(context.Background()) })
+	if !initial {
+		user, err := st.GetUser(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateUserPassword(context.Background(), 1, user.PasswordHash); err != nil {
+			t.Fatal(err)
+		}
+	}
 	kr, err := secure.LoadKeyring(filepath.Join(dir, "secret.key"))
 	if err != nil {
 		t.Fatal(err)

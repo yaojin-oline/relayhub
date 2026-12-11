@@ -22,6 +22,9 @@ type Store interface {
 	CreateRegistrationChallenge(ctx context.Context, id, email, code, ip string, now time.Time) error
 	RevokeRegistrationChallenge(ctx context.Context, id string) error
 	RegisterUser(ctx context.Context, id, email, code, username, passwordHash, ip string, now time.Time) (int64, error)
+	RevokePasswordResetChallenge(ctx context.Context, id string) error
+	CreatePasswordResetChallenge(ctx context.Context, id, email, code, ip string, now time.Time) (bool, error)
+	ResetUserPassword(ctx context.Context, id, email, code, passwordHash, ip string, now time.Time) error
 	CreateUser(ctx context.Context, username, passwordHash, role string) (int64, error)
 	ListUsers(ctx context.Context) ([]model.User, error)
 	UpdateUser(ctx context.Context, id int64, username, role string, enabled bool) error

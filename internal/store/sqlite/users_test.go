@@ -53,7 +53,7 @@ func TestUsers(t *testing.T) {
 		t.Fatalf("get alice: %+v err=%v", alice, err)
 	}
 	raw, err := json.Marshal(alice)
-	if err != nil || strings.Contains(string(raw), "password") || strings.Contains(string(raw), `"x"`) {
+	if err != nil || strings.Contains(string(raw), "password_hash") || strings.Contains(string(raw), `"x"`) {
 		t.Fatalf("password hash leaked: %s err=%v", raw, err)
 	}
 	if _, err := st.CreateUser(ctx, "alice", "different", "member"); err == nil {

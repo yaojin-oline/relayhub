@@ -325,6 +325,9 @@ func (m *Manager) SaveSettingsWithSecret(ctx context.Context, settings model.Set
 	m.settingsMu.Lock()
 	defer m.settingsMu.Unlock()
 	current := m.Settings()
+	if err := settings.ValidateSMTPTLSMode(); err != nil {
+		return err
+	}
 	settings.NormalizeNotifications()
 	if err := m.prepareNotificationSecrets(&settings, current); err != nil {
 		return err
@@ -373,14 +376,23 @@ func (m *Manager) SaveSettingsWithSecret(ctx context.Context, settings model.Set
 }
 
 func (m *Manager) ReloadRules() error {
+	m.usersMu.Lock()
+	defer m.usersMu.Unlock()
 	book, err := loadRules(m.dataDir)
 	if err != nil {
 		return err
 	}
+	m.setRules(book)
+	for _, scoped := range m.users {
+		scoped.setRules(book)
+	}
+	return nil
+}
+
+func (m *Manager) setRules(book *adapters.RuleBook) {
 	m.mu.Lock()
 	m.rules = book
 	m.mu.Unlock()
-	return nil
 }
 
 func (m *Manager) Rules() *adapters.RuleBook {

@@ -71,18 +71,45 @@ func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) authGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.mgr == nil || !s.mgr.Settings().MultiUserEnabled {
+		if s.mgr == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
 		path := r.URL.Path
-		if path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/auth/register/code" || path == "/api/auth/me" || path == "/" || path == "/index.html" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/v1/") || !strings.HasPrefix(path, "/api/") {
+		publicAuth := path == "/api/auth/login" || path == "/api/auth/me" || path == "/api/auth/logout" || path == "/api/auth/password/reset/code" || path == "/api/auth/password/reset"
+		protected := strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/v1/")
+		var user *model.User
+		if protected && !publicAuth {
+			owner, err := s.mgr.Store().GetUser(r.Context(), 1)
+			if err != nil {
+				writeError(w, 500, "读取初始密码状态失败")
+				return
+			}
+			user, err = s.sessionUser(r)
+			if err != nil {
+				writeError(w, 500, "读取登录状态失败")
+				return
+			}
+			if (owner != nil && owner.MustChangePassword) || (user != nil && user.MustChangePassword) {
+				if user == nil {
+					writeError(w, 401, "请先登录并修改初始密码")
+					return
+				}
+				if path != "/api/auth/password" || r.Method != http.MethodPut {
+					writeError(w, 403, "请先修改初始密码")
+					return
+				}
+				ctx := context.WithValue(r.Context(), userIDContextKey{}, user.ID)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+		}
+		if !s.mgr.Settings().MultiUserEnabled {
 			next.ServeHTTP(w, r)
 			return
 		}
-		user, err := s.sessionUser(r)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "读取登录状态失败")
+		if publicAuth || path == "/api/auth/register" || path == "/api/auth/register/code" || path == "/" || path == "/index.html" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/v1/") || !strings.HasPrefix(path, "/api/") {
+			next.ServeHTTP(w, r)
 			return
 		}
 		if user == nil {
@@ -223,7 +250,7 @@ func (s *Server) handleMultiUserToggle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "缺少 enabled")
 		return
 	}
-	if !*in.Enabled && !s.requireSession(w, r) {
+	if _, ok := s.requireOwner(w, r); !ok {
 		return
 	}
 	settings := s.mgr.Settings()

@@ -254,6 +254,10 @@ func (s *smtpNotifier) Send(ctx context.Context, msg NotifyMessage) error {
 }
 
 func sendSMTP(ctx context.Context, s model.Settings, to string, raw []byte) error {
+	if err := s.ValidateSMTPTLSMode(); err != nil {
+		return err
+	}
+	s.SMTPTLSMode = strings.ToLower(strings.TrimSpace(s.SMTPTLSMode))
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -320,5 +324,35 @@ func sendSMTP(ctx context.Context, s model.Settings, to string, raw []byte) erro
 	// DATA's positive acknowledgement commits the message; a lost QUIT reply
 	// must not cause a duplicate resend.
 	_ = client.Quit()
+	return nil
+}
+
+// TestSMTP sends through the current decrypted configuration and exposes transport
+// diagnostics to the configuration owner, without swallowing the SMTP failure.
+func (m *Manager) TestSMTP(ctx context.Context, email string) error {
+	s := m.Settings()
+	if !s.SMTPEnabled || s.SMTPHost == "" || s.SMTPFrom == "" {
+		return fmt.Errorf("请先启用并配置 SMTP")
+	}
+	if err := s.ValidateSMTPTLSMode(); err != nil {
+		return err
+	}
+	if email == "" {
+		email = s.SMTPFrom
+	}
+	msg := NotifyMessage{Subject: "联枢 · RelayHub SMTP 测试", Text: "这是一封 SMTP 测试邮件。收到此邮件表示当前 SMTP 配置发送成功。"}
+	raw, err := buildNotificationMail(s.SMTPFrom, email, msg, time.Now())
+	if err != nil {
+		return fmt.Errorf("邮件地址或内容无效: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.SMTPTimeoutSeconds)*time.Second)
+	defer cancel()
+	if err := sendSMTP(ctx, s, email, raw); err != nil {
+		detail := err.Error()
+		if s.SMTPPassword != "" {
+			detail = strings.ReplaceAll(detail, s.SMTPPassword, "***")
+		}
+		return fmt.Errorf("SMTP 测试发送失败: %s", detail)
+	}
 	return nil
 }

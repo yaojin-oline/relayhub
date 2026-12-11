@@ -324,3 +324,13 @@ func (m *memoryStore) RevokeRegistrationChallenge(context.Context, string) error
 func (m *memoryStore) RegisterUser(context.Context, string, string, string, string, string, string, time.Time) (int64, error) {
 	panic("unexpected mock call: RegisterUser")
 }
+
+func (*memoryStore) CreatePasswordResetChallenge(context.Context, string, string, string, string, time.Time) (bool, error) {
+	panic("unexpected mock call: CreatePasswordResetChallenge")
+}
+func (*memoryStore) RevokePasswordResetChallenge(context.Context, string) error {
+	panic("unexpected mock call: RevokePasswordResetChallenge")
+}
+func (*memoryStore) ResetUserPassword(context.Context, string, string, string, string, string, time.Time) error {
+	panic("unexpected mock call: ResetUserPassword")
+}

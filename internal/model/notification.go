@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // NotificationSettings is embedded in Settings to keep the existing flat JSON API.
 type NotificationSettings struct {
@@ -94,4 +97,14 @@ type Notification struct {
 	UserID int64        `json:"user_id"`
 	SiteID int64        `json:"site_id"`
 	Event  ProfileEvent `json:"event"`
+}
+
+// ValidateSMTPTLSMode must run before normalization so typos cannot silently fall back.
+func (s Settings) ValidateSMTPTLSMode() error {
+	switch strings.ToLower(strings.TrimSpace(s.SMTPTLSMode)) {
+	case "tls", "starttls", "plain":
+		return nil
+	default:
+		return fmt.Errorf("smtp_tls_mode 必须为 tls、starttls 或 plain")
+	}
 }

@@ -114,3 +114,50 @@ func TestAuthSessionsLifecycleAndTransactions(t *testing.T) {
 		t.Fatalf("deleted session id=%d err=%v", id, err)
 	}
 }
+
+func TestInitialPasswordFlagUpgradeAndRotation(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{Path: filepath.Join(t.TempDir(), "upgrade.db")}
+	st, err := Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := st.GetUser(ctx, 1)
+	if err != nil || !user.MustChangePassword {
+		t.Fatalf("new owner flag: %+v %v", user, err)
+	}
+	// Simulate an older installation with the original file/hash and no marker.
+	if _, err := st.db.ExecContext(ctx, `UPDATE users SET must_change_password=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err = st.GetUser(ctx, 1)
+	if err != nil || !user.MustChangePassword {
+		t.Fatalf("upgrade flag: %+v %v", user, err)
+	}
+	hash, err := secure.HashPassword("rotated-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateUserPassword(ctx, 1, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(ctx)
+	user, err = st.GetUser(ctx, 1)
+	if err != nil || user.MustChangePassword || user.PasswordHash != hash {
+		t.Fatalf("rotation flag/hash: %+v %v", user, err)
+	}
+}

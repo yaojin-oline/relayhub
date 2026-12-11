@@ -52,7 +52,7 @@ func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role str
 func (s *Store) ListUsers(ctx context.Context) ([]model.User, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	rows, err := s.executor().QueryContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at FROM users ORDER BY id`)
+	rows, err := s.executor().QueryContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at,must_change_password FROM users ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("读取用户列表: %w", err)
 	}
@@ -61,7 +61,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]model.User, error) {
 	for rows.Next() {
 		var u model.User
 		var enabled int
-		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &enabled, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &enabled, &u.CreatedAt, &u.MustChangePassword); err != nil {
 			return nil, fmt.Errorf("读取用户列表: %w", err)
 		}
 		u.Enabled = enabled != 0
@@ -107,7 +107,7 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id int64, passwordHash s
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=$1 WHERE id=$2`, passwordHash, id)
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=$1,must_change_password=0 WHERE id=$2`, passwordHash, id)
 	if err != nil {
 		return fmt.Errorf("更新用户密码: %w", err)
 	}
@@ -129,7 +129,7 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback()
 	// Remove tenant-owned rows with no site foreign key before deleting its sites.
-	for _, table := range []string{"auth_sessions", "settings", "user_settings", "profile_days", "sync_runs", "notify_delivery", "notify_event", "notify_qq_reply", "notify_attempt_limit", "notify_challenge", "user_notify_binding", "user_registration_email"} {
+	for _, table := range []string{"auth_sessions", "settings", "user_settings", "profile_days", "sync_runs", "notify_delivery", "notify_event", "notify_qq_reply", "notify_attempt_limit", "notify_challenge", "user_notify_binding", "user_registration_email", "password_reset_challenge"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id=$1`, id); err != nil {
 			return fmt.Errorf("清理用户数据: %w", err)
 		}
@@ -155,12 +155,12 @@ func userBoolInt(v bool) int {
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*model.User, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at FROM users WHERE username=$1`, username))
+	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at,must_change_password FROM users WHERE username=$1`, username))
 }
 func (s *Store) GetUser(ctx context.Context, id int64) (*model.User, error) {
 	ctx, cancel := s.operationContext(ctx)
 	defer cancel()
-	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at FROM users WHERE id=$1`, id))
+	return scanUser(s.executor().QueryRowContext(ctx, `SELECT id,username,password_hash,role,enabled,created_at,must_change_password FROM users WHERE id=$1`, id))
 }
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	ctx, cancel := s.operationContext(ctx)
@@ -177,7 +177,7 @@ type userRowScanner interface{ Scan(...any) error }
 func scanUser(row userRowScanner) (*model.User, error) {
 	var user model.User
 	var enabled int
-	err := row.Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &enabled, &user.CreatedAt)
+	err := row.Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &enabled, &user.CreatedAt, &user.MustChangePassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

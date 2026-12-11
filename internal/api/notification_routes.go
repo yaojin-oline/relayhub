@@ -8,6 +8,7 @@ import (
 )
 
 func (s *Server) notificationRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/notification/test", s.handleNotificationTest)
 	mux.HandleFunc("POST /api/notifications/bind", s.handleNotifyBind)
 	mux.HandleFunc("POST /api/notifications/verify", s.handleNotifyVerify)
 	mux.HandleFunc("GET /api/notifications/bindings", s.handleNotifyBindings)
@@ -52,4 +53,33 @@ func (s *Server) handleNotifyUnbind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleNotificationTest(w http.ResponseWriter, r *http.Request) {
+	user, err := s.sessionUser(r)
+	if err != nil {
+		writeError(w, 500, "读取登录状态失败")
+		return
+	}
+	if user == nil {
+		writeError(w, 401, "请先登录")
+		return
+	}
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	mgr, err := s.mgr.ForUser(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, 500, "读取用户配置失败")
+		return
+	}
+	if err := mgr.TestSMTP(r.Context(), strings.TrimSpace(in.Email)); err != nil {
+		writeError(w, 502, err.Error())
+		return
+	}
+	writeOK(w, map[string]bool{"sent": true})
 }

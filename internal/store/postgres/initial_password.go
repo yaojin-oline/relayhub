@@ -24,7 +24,21 @@ func (s *Store) initializeOwnerPassword(ctx context.Context, dataDir string) err
 	defer tx.Rollback()
 	var hash string
 	err = tx.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id=1`).Scan(&hash)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && hash != "!") {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && hash != "!" {
+		// Upgrade existing installations whose generated password is still in use.
+		password, readErr := os.ReadFile(filepath.Join(dataDir, "initial_password.txt"))
+		if readErr == nil && secure.CheckPassword(hash, string(password)) {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET must_change_password=1 WHERE id=1`); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return readErr
+		}
 		return nil
 	}
 	if err != nil {
@@ -63,7 +77,7 @@ func (s *Store) initializeOwnerPassword(ctx context.Context, dataDir string) err
 	if err := os.Rename(file.Name(), path); err != nil {
 		return fmt.Errorf("保存初始密码文件: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=$1 WHERE id=1 AND password_hash='!'`, hash); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=$1,must_change_password=1 WHERE id=1 AND password_hash='!'`, hash); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

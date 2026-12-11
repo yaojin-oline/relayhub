@@ -63,7 +63,7 @@ func TestAuthLoginMeAndLogout(t *testing.T) {
 		t.Fatalf("login cookies=%d", len(cookies))
 	}
 	cookie := cookies[0]
-	if len(cookie.Value) != 64 || time.Until(cookie.Expires) < sessionLifetime-time.Minute || strings.Contains(resp.Body.String(), "password") {
+	if len(cookie.Value) != 64 || time.Until(cookie.Expires) < sessionLifetime-time.Minute || strings.Contains(resp.Body.String(), "password_hash") {
 		t.Fatal("invalid session token, expiry or public user")
 	}
 	if id, err := srv.mgr.Store().GetAuthSession(context.Background(), sessionID(cookie.Value)); err != nil || id != 1 {
@@ -261,7 +261,8 @@ func TestMultiUserEnableAndSettingsCompatibility(t *testing.T) {
 	if resp.Code != http.StatusOK || srv.mgr.Settings().MultiUserEnabled {
 		t.Fatalf("legacy settings status=%d", resp.Code)
 	}
-	resp = authRequest(t, srv.Handler(), http.MethodPost, "/api/settings/multi-user", map[string]bool{"enabled": true}, nil, "")
+	login := authRequest(t, srv.Handler(), http.MethodPost, "/api/auth/login", map[string]string{"username": "admin", "password": testOwnerPassword(t, srv)}, nil, "")
+	resp = authRequest(t, srv.Handler(), http.MethodPost, "/api/settings/multi-user", map[string]bool{"enabled": true}, login.Result().Cookies()[0], "")
 	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"multi_user_enabled":true`) {
 		t.Fatalf("enable status=%d body=%s", resp.Code, resp.Body.String())
 	}

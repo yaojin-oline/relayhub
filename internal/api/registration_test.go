@@ -131,7 +131,7 @@ func TestAnonymousRegistrationFlow(t *testing.T) {
 	}
 	body["code"] = code
 	resp = request("/api/auth/register", body)
-	if resp.Code != http.StatusOK || strings.Contains(resp.Body.String(), "password") {
+	if resp.Code != http.StatusOK || strings.Contains(resp.Body.String(), "password_hash") {
 		t.Fatalf("register: %d %s", resp.Code, resp.Body.String())
 	}
 	user, err := srv.mgr.Store().GetUserByUsername(context.Background(), "member")

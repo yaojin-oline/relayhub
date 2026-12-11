@@ -270,3 +270,11 @@ CREATE INDEX IF NOT EXISTS idx_registration_email ON registration_challenge(emai
 CREATE TABLE IF NOT EXISTS user_registration_email (
  email TEXT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BIGINT NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS password_reset_challenge (
+ id TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ email TEXT NOT NULL, code_hash TEXT NOT NULL, password_hash TEXT NOT NULL,
+ expires_at BIGINT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_password_reset_email ON password_reset_challenge(email);

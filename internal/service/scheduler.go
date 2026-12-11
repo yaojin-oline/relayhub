@@ -92,6 +92,9 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 }
 
 func (m *Manager) pruneOldData(ctx context.Context) {
+	if err := m.store.PruneAuthSessions(ctx, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		log.Printf("清理过期登录会话失败: %v", err)
+	}
 	cutoff := time.Now().AddDate(0, 0, -90).Format(time.RFC3339)
 	_ = m.store.PruneSnapshots(ctx, m.userID, cutoff)
 	_ = m.store.PruneSyncRuns(ctx, m.userID, cutoff)

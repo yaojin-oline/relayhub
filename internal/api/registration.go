@@ -45,9 +45,13 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeRegistrationError(w http.ResponseWriter, err error) {
+	writeAccountError(w, err, "注册失败")
+}
+
+func writeAccountError(w http.ResponseWriter, err error, fallback string) {
 	switch {
-	case errors.Is(err, service.ErrRegistrationUnavailable):
-		writeError(w, http.StatusForbidden, service.ErrRegistrationUnavailable.Error())
+	case errors.Is(err, service.ErrRegistrationUnavailable), errors.Is(err, service.ErrPasswordResetUnavailable):
+		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, service.ErrRegistrationInput):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, store.ErrRegistrationCode):
@@ -60,6 +64,6 @@ func writeRegistrationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrNotifyTransport):
 		writeError(w, http.StatusBadGateway, service.ErrNotifyTransport.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, "注册失败")
+		writeError(w, http.StatusInternalServerError, fallback)
 	}
 }

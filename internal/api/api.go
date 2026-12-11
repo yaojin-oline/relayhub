@@ -36,6 +36,7 @@ type Server struct {
 	telemetry *telemetry.Reporter
 	version   string
 
+	rulesMu       sync.Mutex
 	updateMu      sync.Mutex
 	updateAt      time.Time
 	updateBody    []byte
@@ -102,6 +103,9 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("PUT /api/auth/password", s.handleSelfPassword)
+	mux.HandleFunc("POST /api/auth/password/reset/code", s.handlePasswordResetCode)
+	mux.HandleFunc("POST /api/auth/password/reset", s.handlePasswordReset)
 	mux.HandleFunc("POST /api/auth/register/code", s.handleRegistrationCode)
 	mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
 	mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
@@ -634,6 +638,8 @@ func (s *Server) handleAnalysis(w http.ResponseWriter, r *http.Request) {
 func (s *Server) publicSettings(r *http.Request) model.Settings {
 	live := s.manager(r).Settings()
 	live.MultiUserEnabled = s.mgr.Settings().MultiUserEnabled
+	live.TelemetryEndpoint = s.mgr.Settings().TelemetryEndpoint
+	live.TelemetryEnabled = s.mgr.Settings().TelemetryEnabled
 	live.RedactNotificationSecrets()
 	live.ModelSquareIntervalMinutes = live.ModelSquareInterval()
 	live.CaptchaAPIKeyEnc = ""
@@ -654,6 +660,9 @@ func (s *Server) handleTelemetryStatus(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, s.telemetry.Status())
 }
 func (s *Server) handleTelemetryToggle(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOwner(w, r); !ok {
+		return
+	}
 	if s.telemetry == nil {
 		writeError(w, http.StatusServiceUnavailable, "telemetry unavailable")
 		return
@@ -665,9 +674,9 @@ func (s *Server) handleTelemetryToggle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	settings := s.manager(r).Settings()
+	settings := s.mgr.Settings()
 	settings.TelemetryEnabled = in.Enabled
-	if err := s.manager(r).SaveSettings(r.Context(), settings); err != nil {
+	if err := s.mgr.SaveSettings(r.Context(), settings); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -675,6 +684,9 @@ func (s *Server) handleTelemetryToggle(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, s.telemetry.Status())
 }
 func (s *Server) handleTelemetryReset(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOwner(w, r); !ok {
+		return
+	}
 	if s.telemetry == nil {
 		writeError(w, http.StatusServiceUnavailable, "telemetry unavailable")
 		return
@@ -697,12 +709,23 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		ClearCaptchaAPIKey bool   `json:"clear_captcha_api_key"`
 	}
 	input.Settings = s.manager(r).Settings()
+	input.MultiUserEnabled = s.mgr.Settings().MultiUserEnabled
+	input.TelemetryEndpoint = s.mgr.Settings().TelemetryEndpoint
+	input.TelemetryEnabled = s.mgr.Settings().TelemetryEnabled
 	if err := decodeBody(r, &input); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	settings := input.Settings
-	if s.manager(r).Settings().MultiUserEnabled && !settings.MultiUserEnabled && !s.requireSession(w, r) {
+	global := s.mgr.Settings()
+	globalChanged := settings.MultiUserEnabled != global.MultiUserEnabled || settings.TelemetryEndpoint != global.TelemetryEndpoint || settings.TelemetryEnabled != global.TelemetryEnabled
+	if globalChanged {
+		if _, ok := s.requireOwner(w, r); !ok {
+			return
+		}
+	}
+	if err := settings.ValidateSMTPTLSMode(); err != nil {
+		writeError(w, 400, err.Error())
 		return
 	}
 	settings.NormalizeNotifications()
@@ -776,8 +799,18 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if s.telemetry != nil {
+	if globalChanged && requestUserID(r.Context()) != 1 {
+		global.MultiUserEnabled = settings.MultiUserEnabled
+		global.TelemetryEndpoint = settings.TelemetryEndpoint
+		global.TelemetryEnabled = settings.TelemetryEnabled
+		if err := s.mgr.SaveSettings(r.Context(), global); err != nil {
+			writeError(w, 500, err.Error())
+			return
+		}
+	}
+	if s.telemetry != nil && globalChanged {
 		s.telemetry.SetEndpoint(settings.TelemetryEndpoint)
+		s.telemetry.SetEnabled(settings.TelemetryEnabled)
 	}
 	// A new or changed subscription is fetched right away so the per-site proxy
 	// switch has nodes to point at without an extra manual refresh.
@@ -860,6 +893,11 @@ func (s *Server) handleGetRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveRules(w http.ResponseWriter, r *http.Request) {
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+	if _, ok := s.requireOwner(w, r); !ok {
+		return
+	}
 	var req struct {
 		JSON string `json:"json"`
 	}
@@ -877,7 +915,7 @@ func (s *Server) handleSaveRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := s.manager(r).ReloadRules(); err != nil {
+	if err := s.mgr.ReloadRules(); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
