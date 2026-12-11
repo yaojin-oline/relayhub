@@ -314,3 +314,13 @@ func (m *memoryStore) FirstUsageDay(ctx context.Context, userID int64) (string, 
 func (m *memoryStore) DistinctLogModels(ctx context.Context, userID int64) ([]string, error) {
 	panic("unexpected mock call: DistinctLogModels")
 }
+
+func (m *memoryStore) CreateRegistrationChallenge(context.Context, string, string, string, string, time.Time) error {
+	panic("unexpected mock call: CreateRegistrationChallenge")
+}
+func (m *memoryStore) RevokeRegistrationChallenge(context.Context, string) error {
+	panic("unexpected mock call: RevokeRegistrationChallenge")
+}
+func (m *memoryStore) RegisterUser(context.Context, string, string, string, string, string, string, time.Time) (int64, error) {
+	panic("unexpected mock call: RegisterUser")
+}

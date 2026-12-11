@@ -102,6 +102,8 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("POST /api/auth/register/code", s.handleRegistrationCode)
+	mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
 	mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
 	mux.HandleFunc("GET /api/users", s.handleUsersList)

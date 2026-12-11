@@ -19,6 +19,9 @@ type Store interface {
 	GetAuthSession(ctx context.Context, id string) (int64, error)
 	DeleteAuthSession(ctx context.Context, id string) error
 	PruneAuthSessions(ctx context.Context, before string) error
+	CreateRegistrationChallenge(ctx context.Context, id, email, code, ip string, now time.Time) error
+	RevokeRegistrationChallenge(ctx context.Context, id string) error
+	RegisterUser(ctx context.Context, id, email, code, username, passwordHash, ip string, now time.Time) (int64, error)
 	CreateUser(ctx context.Context, username, passwordHash, role string) (int64, error)
 	ListUsers(ctx context.Context) ([]model.User, error)
 	UpdateUser(ctx context.Context, id int64, username, role string, enabled bool) error
@@ -97,6 +100,9 @@ type Options struct {
 	VacuumEnabled   bool          // Off by default. Runs only while this store is idle.
 	VacuumIdleAfter time.Duration // Zero selects 5 minutes.
 }
+
+var ErrRegistrationCode = errors.New("注册验证码无效、过期、已使用或尝试过多")
+var ErrRegistrationConflict = errors.New("用户名或邮箱已注册")
 
 var ErrBindingCode = errors.New("绑定码无效、过期、已撤销或尝试过多")
 var ErrBindingRate = errors.New("尝试过于频繁，请稍后再试")

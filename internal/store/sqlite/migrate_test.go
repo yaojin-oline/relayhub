@@ -15,7 +15,7 @@ import (
 
 func schemaRows(t *testing.T, db *sql.DB) [][4]string {
 	t.Helper()
-	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings','user_notify_binding','notify_challenge','notify_attempt_limit','notify_event','notify_delivery','notify_qq_reply') AND NOT (type='index' AND (sql LIKE '%user_id%' OR sql LIKE '%owner_id%')) ORDER BY type,name`)
+	rows, err := db.QueryContext(context.Background(), `SELECT type,name,tbl_name,COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' AND tbl_name NOT IN ('users','auth_sessions','user_settings','user_notify_binding','notify_challenge','notify_attempt_limit','notify_event','notify_delivery','notify_qq_reply','registration_challenge','user_registration_email') AND NOT (type='index' AND (sql LIKE '%user_id%' OR sql LIKE '%owner_id%')) ORDER BY type,name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLegacyMigrationPreservesSchemaAndData(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if cipher != "v1:unchanged" || count != 1 || version != 9 {
+	if cipher != "v1:unchanged" || count != 1 || version != 10 {
 		t.Fatalf("data changed: count=%d version=%d", count, version)
 	}
 	if site, err := st.GetSite(ctx, 1, 17); err != nil || site == nil || site.Account != "legacy" {

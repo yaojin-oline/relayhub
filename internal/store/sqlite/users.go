@@ -130,7 +130,7 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback()
 	// Remove tenant-owned rows with no site foreign key before deleting its sites.
-	for _, table := range []string{"auth_sessions", "user_settings", "sync_runs", "notify_delivery", "notify_event", "notify_qq_reply", "notify_attempt_limit", "notify_challenge", "user_notify_binding"} {
+	for _, table := range []string{"auth_sessions", "user_settings", "sync_runs", "notify_delivery", "notify_event", "notify_qq_reply", "notify_attempt_limit", "notify_challenge", "user_notify_binding", "user_registration_email"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id=?`, id); err != nil {
 			return fmt.Errorf("清理用户数据: %w", err)
 		}

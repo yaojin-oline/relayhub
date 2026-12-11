@@ -76,7 +76,7 @@ func (s *Server) authGuard(next http.Handler) http.Handler {
 			return
 		}
 		path := r.URL.Path
-		if path == "/api/auth/login" || path == "/api/auth/me" || path == "/" || path == "/index.html" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/v1/") || !strings.HasPrefix(path, "/api/") {
+		if path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/auth/register/code" || path == "/api/auth/me" || path == "/" || path == "/index.html" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/v1/") || !strings.HasPrefix(path, "/api/") {
 			next.ServeHTTP(w, r)
 			return
 		}

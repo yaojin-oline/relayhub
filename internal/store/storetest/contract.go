@@ -31,6 +31,8 @@ func Run(t *testing.T, open Opener) {
 		{"UsageBatchDeduplication", testUsageBatchDeduplication},
 
 		{"UsersAndAuthSessions", testUsersAndAuthSessions},
+		{"Registration", testRegistration},
+		{"RegistrationLimitsAndConcurrency", testRegistrationLimitsAndConcurrency},
 		{"SiteLifecycleAndCredentials", testSiteLifecycleAndCredentials},
 		{"NestedSavepointRecovery", testNestedSavepointRecovery},
 		{"ConcurrentUsageSameSite", testConcurrentUsageSameSite},
