@@ -29,7 +29,7 @@ import (
 // Version 是构建期注入的版本号：
 //
 //	go build -ldflags "-X main.Version=1.2.3" ./cmd/relayhub
-var Version = "1.0.0"
+var Version = "1.1.0"
 
 func main() {
 	var (
