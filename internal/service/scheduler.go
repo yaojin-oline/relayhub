@@ -32,9 +32,9 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 	if m.notifications != nil {
 		m.notifications.start(ctx)
 	}
-	lastModelDay, _ := m.store.GetKV("last_model_sync_day")
+	lastModelDay, _ := m.store.GetKV(ctx, "last_model_sync_day")
 	state := &schedulerState{lastPruneDay: model.LocalDay(time.Now()), lastModelDay: lastModelDay}
-	m.pruneOldData()
+	m.pruneOldData(ctx)
 	initialSyncDone := make(chan struct{})
 	m.schedulerWG.Add(2)
 	go func() {
@@ -94,17 +94,17 @@ func (m *Manager) StartScheduler(ctx context.Context) {
 				}
 				state.mu.Unlock()
 				if pruneDue {
-					m.pruneOldData()
+					m.pruneOldData(ctx)
 				}
 			}
 		}
 	}()
 }
 
-func (m *Manager) pruneOldData() {
+func (m *Manager) pruneOldData(ctx context.Context) {
 	cutoff := time.Now().AddDate(0, 0, -90).Format(time.RFC3339)
-	_ = m.store.PruneSnapshots(cutoff)
-	_ = m.store.PruneSyncRuns(cutoff)
+	_ = m.store.PruneSnapshots(ctx, cutoff)
+	_ = m.store.PruneSyncRuns(ctx, cutoff)
 }
 
 func (m *Manager) runScheduledSync(ctx context.Context, state *schedulerState) {
@@ -180,7 +180,7 @@ func (m *Manager) maybeSyncModels(ctx context.Context, state *schedulerState) {
 		state.mu.Unlock()
 		return
 	}
-	sites, err := m.store.ListSites()
+	sites, err := m.store.ListSites(ctx)
 	if err != nil {
 		state.mu.Unlock()
 		return
@@ -198,7 +198,7 @@ func (m *Manager) maybeSyncModels(ctx context.Context, state *schedulerState) {
 	}
 	state.modelSyncing = true
 	state.lastModelDay = today
-	_ = m.store.SetKV("last_model_sync_day", today)
+	_ = m.store.SetKV(ctx, "last_model_sync_day", today)
 	state.mu.Unlock()
 	m.startSchedulerTask(ctx, func() {
 		defer func() {

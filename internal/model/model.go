@@ -11,11 +11,11 @@ type Site struct {
 	Domain         string  `json:"domain"`
 	Adapter        string  `json:"adapter"`
 	Account        string  `json:"account"`
-	PasswordEnc    string  `json:"-"`
+	PasswordEnc    []byte  `json:"-"`
 	CurrencyRate   float64 `json:"currency_rate"`
 	QuotaPerUnit   float64 `json:"quota_per_unit"`
-	SessionEnc     string  `json:"-"`
-	AccessToken    string  `json:"-"`
+	SessionEnc     []byte  `json:"-"`
+	AccessToken    []byte  `json:"-"`
 	TokenType      string  `json:"token_type"`
 	UseProxy       bool    `json:"use_proxy"`
 	Status         string  `json:"status"`
@@ -172,6 +172,8 @@ type Settings struct {
 	SyncIntervalMinutes        int      `json:"sync_interval_minutes"`
 	ModelSquareIntervalMinutes int      `json:"model_square_interval_minutes"`
 	ModelSyncHour              int      `json:"model_sync_hour"`
+	TelemetryEnabled           bool     `json:"telemetry_enabled"`
+	TelemetryEndpoint          string   `json:"telemetry_endpoint"`
 }
 
 const DefaultProfileThreshold = 2.0
@@ -201,6 +203,7 @@ func DefaultSettings() Settings {
 		SyncIntervalMinutes:        5,
 		ModelSquareIntervalMinutes: 5,
 		ModelSyncHour:              1,
+		TelemetryEnabled:           true,
 	}
 }
 

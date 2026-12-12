@@ -44,7 +44,7 @@ func TestAnalysisRejectsIncompleteQueries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestManager(t)
 			auditSQL(t, m, tc.query)
-			result, err := m.Analysis()
+			result, err := m.Analysis(context.Background())
 			if err == nil || result != nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("incomplete analysis accepted: %+v %v", result, err)
 			}
@@ -68,7 +68,7 @@ func TestRulesLoadAndReloadRejectInvalidFile(t *testing.T) {
 	if m.Rules().Match("example.com").LoginPath != "/original" {
 		t.Fatal("failed reload discarded valid rules")
 	}
-	if manager, err := NewManager(m.store, m.keyring, m.dataDir); err == nil {
+	if manager, err := NewManager(context.Background(), m.store, m.keyring, m.dataDir); err == nil {
 		manager.Close()
 		t.Fatal("startup ignored invalid rules")
 	}
@@ -177,7 +177,7 @@ func TestQQGatewaySettingsRebuildAndDisable(t *testing.T) {
 		case 3:
 			settings.QQBotWSURL = "wss://gateway.example/ws"
 		}
-		if err := m.SaveSettings(settings); err != nil {
+		if err := m.SaveSettings(context.Background(), settings); err != nil {
 			t.Fatal(err)
 		}
 		awaitStart(settings)
@@ -190,7 +190,7 @@ func TestQQGatewaySettingsRebuildAndDisable(t *testing.T) {
 		}
 	}
 	settings.QQBotEnabled = false
-	if err := m.SaveSettings(settings); err != nil {
+	if err := m.SaveSettings(context.Background(), settings); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -199,7 +199,7 @@ func TestQQGatewaySettingsRebuildAndDisable(t *testing.T) {
 		t.Fatal("disabled gateway still running")
 	}
 	settings.QQBotEnabled = true
-	if err := m.SaveSettings(settings); err != nil {
+	if err := m.SaveSettings(context.Background(), settings); err != nil {
 		t.Fatal(err)
 	}
 	awaitStart(settings)

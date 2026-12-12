@@ -20,7 +20,7 @@ import (
 
 type qqBotNotifier struct {
 	settings   model.Settings
-	store      *store.Store
+	store      store.Store
 	now        func() time.Time
 	httpClient *http.Client
 }
@@ -31,7 +31,7 @@ func (q *qqBotNotifier) Send(ctx context.Context, msg NotifyMessage) error {
 		return errors.New("qq credentials unavailable")
 	}
 	replyCtx := ctx
-	if err := q.store.ReserveQQReply(&msg.Delivery, q.now()); err != nil {
+	if err := q.store.ReserveQQReply(ctx, &msg.Delivery, q.now()); err != nil {
 		return err
 	}
 	token, err := qqAccessToken(replyCtx, q.settings, q.httpClient)
@@ -124,7 +124,7 @@ func qqAccessToken(ctx context.Context, s model.Settings, client *http.Client) (
 // event msg_id; this loop never emits unsolicited messages.
 type qqBotGateway struct {
 	settings  model.Settings
-	store     *store.Store
+	store     store.Store
 	manager   *Manager
 	sessionID string
 	seq       int
@@ -344,11 +344,11 @@ func (q *qqBotGateway) handleBinding(ctx context.Context, conn *websocket.Conn, 
 	if len(parts) != 2 || strings.ToLower(parts[0]) != "绑定" {
 		return
 	}
-	uid, err := q.store.VerifyNotifyCode("qq", "", parts[1], address, group, address, 1, time.Now())
+	uid, err := q.store.VerifyNotifyCode(ctx, "qq", "", parts[1], address, group, address, 1, time.Now())
 	if err != nil {
 		return
 	}
-	_ = q.store.RememberQQReply(address, group, msgID, time.Now().Add(time.Hour))
+	_ = q.store.RememberQQReply(ctx, address, group, msgID, time.Now().Add(time.Hour))
 	_ = q.reply(ctx, address, group, msgID, "绑定成功，异常用量通知已启用。")
 	_ = uid
 	_ = conn

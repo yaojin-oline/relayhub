@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -93,7 +94,7 @@ func TestProxyRefreshReportsFailure(t *testing.T) {
 	s := newTestServer(t)
 	settings := s.mgr.Settings()
 	settings.ProxySubscription = upstream.URL
-	if err := s.mgr.SaveSettings(settings); err != nil {
+	if err := s.mgr.SaveSettings(context.Background(), settings); err != nil {
 		t.Fatal(err)
 	}
 	auditRequest(t, s, http.MethodPost, "/api/proxy/refresh", nil, http.StatusBadGateway)
@@ -120,11 +121,11 @@ func TestProfileThresholdDefaultsAgreeAcrossAPIStoreAndAnalysis(t *testing.T) {
 		if want <= 0 {
 			want = model.DefaultProfileThreshold
 		}
-		settings, err := s.mgr.Store().GetSettings()
+		settings, err := s.mgr.Store().GetSettings(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-		analysis, err := s.mgr.Analysis()
+		analysis, err := s.mgr.Analysis(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +147,7 @@ func TestLoginReportsViewReadFailureAfterSuccessfulPrime(t *testing.T) {
 	// but the subsequent view read must fail when scanning the numeric column.
 	execAuditSQL(t, s, `CREATE TRIGGER corrupt_snapshot AFTER INSERT ON snapshots BEGIN UPDATE snapshots SET balance_cny='unreadable' WHERE id=NEW.id; END`)
 	auditRequest(t, s, http.MethodPost, fmt.Sprintf("/api/sites/%d/login", id), nil, http.StatusInternalServerError)
-	runs, err := s.mgr.Store().ListSyncRuns(1)
+	runs, err := s.mgr.Store().ListSyncRuns(context.Background(), 1)
 	if err != nil || len(runs) != 1 || runs[0].Status != "success" {
 		t.Fatalf("expected successful login before view read: %+v %v", runs, err)
 	}

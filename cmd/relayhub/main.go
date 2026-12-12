@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	_ "relayhub/internal/store/sqlite"
 	"runtime"
 	"strings"
 	"syscall"
@@ -22,14 +23,22 @@ import (
 	"relayhub/internal/secure"
 	"relayhub/internal/service"
 	"relayhub/internal/store"
+	"relayhub/internal/telemetry"
 )
+
+// Version 是构建期注入的版本号：
+//
+//	go build -ldflags "-X main.Version=1.2.3" ./cmd/relayhub
+var Version = "1.0.0"
 
 func main() {
 	var (
-		webMode = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
-		addr    = flag.String("addr", "127.0.0.1:8787", "监听地址")
-		dataDir = flag.String("data-dir", "data", "数据目录")
-		open    = flag.Bool("open", false, "启动后打开默认浏览器")
+		webMode      = flag.Bool("web", false, "只启动 Web 服务，不打开原生窗口")
+		addr         = flag.String("addr", "127.0.0.1:8787", "监听地址")
+		dataDir      = flag.String("data-dir", "data", "数据目录")
+		vacuum       = flag.Bool("db-vacuum", false, "空闲时执行数据库 VACUUM（默认关闭）")
+		queryTimeout = flag.Duration("db-query-timeout", 10*time.Second, "单次数据库操作超时")
+		open         = flag.Bool("open", false, "启动后打开默认浏览器")
 	)
 	flag.Parse()
 
@@ -47,11 +56,11 @@ func main() {
 		defer logFile.Close()
 	}
 
-	st, err := store.Open(filepath.Join(absData, "relayhub.db"))
+	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(absData, "relayhub.db"), QueryTimeout: *queryTimeout, VacuumEnabled: *vacuum})
 	if err != nil {
 		log.Fatalf("打开数据库失败: %v", err)
 	}
-	defer st.Close()
+	defer st.Close(context.Background())
 
 	keyring, err := secure.LoadKeyring(filepath.Join(absData, "secret.key"))
 	if err != nil {
@@ -62,18 +71,29 @@ func main() {
 		_ = os.WriteFile(rulesPath, []byte(adapters.DefaultRulesJSON()), 0o644)
 	}
 
-	mgr, err := service.NewManager(st, keyring, absData)
+	mgr, err := service.NewManager(context.Background(), st, keyring, absData)
 	if err != nil {
 		log.Fatalf("初始化失败: %v", err)
 	}
 	defer mgr.Close()
-	mgr.MigratePlaintextTokens()
+	mgr.MigratePlaintextTokens(context.Background())
 
 	listener, actualAddr, err := listenWithFallback(*addr)
 	if err != nil {
 		log.Fatalf("监听 %s 失败: %v", *addr, err)
 	}
-	var handler http.Handler = api.New(mgr, absData).Handler()
+	_, installErr := os.Stat(filepath.Join(absData, "install_id"))
+	reporter := telemetry.New(st, absData, mgr.Settings(), log.Default(), Version)
+	reporter.SetRulesReloader(func() error { return mgr.ReloadRules() })
+	if os.IsNotExist(installErr) {
+		log.Printf("已启用匿名遥测；可在设置页一键关闭")
+	}
+	reporter.Start(context.Background())
+	defer reporter.Stop()
+	apiServer := api.New(mgr, absData)
+	apiServer.SetVersion(Version)
+	apiServer.SetTelemetry(reporter)
+	var handler http.Handler = apiServer.Handler()
 	if cred := os.Getenv("RELAYHUB_AUTH"); cred != "" {
 		handler, err = basicAuth(cred, handler)
 		if err != nil {
