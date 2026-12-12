@@ -344,8 +344,20 @@ async function api(path, options = {}) {
   }
   let payload = null;
   try { payload = await res.json(); } catch (e) { /* ignore */ }
-  if (!payload) throw new Error(`接口返回异常 (HTTP ${res.status})`);
-  if (!payload.ok) throw new Error(payload.error || `请求失败 (HTTP ${res.status})`);
+  if (!payload) {
+    const err = new Error(`接口返回异常 (HTTP ${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  if (!payload.ok) {
+    const msg = payload.error || `请求失败 (HTTP ${res.status})`;
+    if (!options.skipAuthIntercept && window.RelayHubMultiUser?.handleHttpAuthError) {
+      window.RelayHubMultiUser.handleHttpAuthError(res.status, msg, path);
+    }
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
   return payload.data;
 }
 
@@ -1727,6 +1739,7 @@ const SETTINGS_SECTIONS = [
   { id: 'auto', label: '自动化与同步', desc: '调度、签到与日志分页', icon: 'sync', dirtyGroup: 'settings' },
   { id: 'model', label: '模型与画像', desc: '标签正则与消费基准', icon: 'cube', dirtyGroup: 'settings' },
   { id: 'notify', label: '通知推送', desc: 'SMTP 邮件与 QQ Bot 告警', icon: 'bell', dirtyGroup: 'settings' },
+  { id: 'account', label: '账号与用户', desc: '登录安全、多用户模式与成员管理', icon: 'users' },
   { id: 'rules', label: '域名规则', desc: '按域名覆盖二改接口', icon: 'sliders', dirtyGroup: 'rules' },
   { id: 'data', label: '数据与备份', desc: '数据库统计与导出', icon: 'download' },
   { id: 'runs', label: '同步记录', desc: '最近 30 条后台任务', icon: 'list' },
@@ -3646,7 +3659,25 @@ function settingsSectionHtml(tab) {
     </section>`;
   }
 
+  if (tab === 'account') {
+    window.RelayHubMultiUser?.bindAccountSettingsEvents();
+  }
+
   if (tab === 'notify') {
+    document.getElementById('smtpTestSendBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (isSettingsDirty()) { toast('请先点击下方「保存设置」使 SMTP 配置生效', 'warn', 4500); return; }
+      const email = (document.getElementById('smtpTestEmailInput')?.value || '').trim();
+      btn.disabled = true;
+      try {
+        await api('/notification/test', { method: 'POST', body: email ? { email } : {} });
+        toast(email ? `测试邮件已发送至 ${email}` : '测试邮件已发送至发件人邮箱', 'ok', 4200);
+      } catch (err) {
+        toast(err.message || 'SMTP 测试失败', 'err', 6000);
+      } finally {
+        btn.disabled = false;
+      }
+    });
     const bindings = Array.isArray(state.notifyBindings) ? state.notifyBindings : [];
     const emailBind = bindings.find(b => b.channel === 'email' && b.verified_at);
     const qqBind = bindings.find(b => b.channel === 'qq' && b.verified_at);
@@ -3691,6 +3722,14 @@ function settingsSectionHtml(tab) {
           ],
         })}</div>
         <div class="field"><label>超时时间（秒）</label><input class="input" id="setSmtpTimeout" type="number" min="1" max="120" inputmode="numeric" value="${num(d.smtp_timeout_seconds, 15)}"></div>
+        <div class="field full">
+          <label>SMTP 连通性测试</label>
+          <div class="flex gap-8" style="flex-wrap:wrap">
+            <input class="input" id="smtpTestEmailInput" type="email" placeholder="可选：测试收件邮箱（留空则发往发件人地址）" style="flex:1;min-width:220px">
+            <button type="button" class="btn ghost" id="smtpTestSendBtn">${icon('bell', 14)} 发送测试邮件</button>
+          </div>
+          <span class="hint">使用已保存的 SMTP 配置发信（独立于业务通知总开关），修改配置后请先点击底部「保存设置」。</span>
+        </div>
         <div class="field"><label>发件人地址 (From)</label><input class="input" id="setSmtpFrom" placeholder="RelayHub <noreply@example.com>" value="${esc(d.smtp_from || '')}"></div>
         <div class="field"><label>SMTP 用户名</label><input class="input" id="setSmtpUsername" placeholder="通常是发件邮箱账号" value="${esc(d.smtp_username || '')}"></div>
         <div class="field full"><label>SMTP 密码 / 授权码</label><input class="input" id="setSmtpPassword" type="password" autocomplete="new-password" value="${esc(state.settingsSecretDraft.smtp_password || '')}" placeholder="${smtpConfigured ? '已加密保存，留空保持不变' : '填写邮箱授权码或密码'}"><span class="hint">以 AES-256-GCM 加密保存在本地库，不会再明文返回。</span></div>
@@ -3789,6 +3828,10 @@ function settingsSectionHtml(tab) {
         <button type="button" class="btn primary" id="exportData">${icon('download')} 导出数据 JSON</button>
       </div>
     </section>`;
+  }
+
+  if (tab === 'account') {
+    return window.RelayHubMultiUser ? window.RelayHubMultiUser.accountSettingsHtml() : '';
   }
 
   if (tab === 'about') {
@@ -4745,7 +4788,15 @@ async function init() {
     if (saved) state.siteColumns = { ...state.siteColumns, ...JSON.parse(saved) };
   } catch (e) { /* ignore */ }
 
+  window.RelayHubApp = {
+    state, api, toast, openModal, closeModal, modalHead, confirmModal,
+    openPopover, closeActivePopover, selectHtml, hydrateSelects,
+    esc, icon, fmtDateTime, timeAgo, copyText, loadSites, renderRoute, paintSettingsPanel,
+  };
   bindGlobal();
+  if (window.RelayHubMultiUser?.bootstrap) {
+    await window.RelayHubMultiUser.bootstrap();
+  }
 
   // 优化数据加载顺序：优先加载关键数据
   const criticalData = Promise.all([
