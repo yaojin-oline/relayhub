@@ -214,7 +214,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
-	counts, _ := s.manager(r).Store().DebugCounts(r.Context())
+	counts, err := s.manager(r).Store().DebugCounts(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeOK(w, map[string]any{
 		"version":   s.metaVersion(),
 		"data_dir":  s.dataDir,
@@ -399,7 +403,11 @@ func (s *Server) handleLoginSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	view, _ := s.manager(r).GetSiteView(r.Context(), id)
+	view, err := s.manager(r).GetSiteView(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeOK(w, view)
 }
 
@@ -768,7 +776,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		settings.CaptchaTimeout = 120
 	}
 	if settings.ProfileThreshold <= 0 {
-		settings.ProfileThreshold = 1.5
+		settings.ProfileThreshold = model.DefaultProfileThreshold
 	}
 	if settings.ProfileMinSamples <= 0 {
 		settings.ProfileMinSamples = 3
@@ -859,7 +867,8 @@ func (s *Server) handleProxyRefresh(w http.ResponseWriter, r *http.Request) {
 	usable, unsupported, err := s.manager(r).RefreshProxyPool(ctx)
 	resp := map[string]any{"usable": usable, "unsupported": unsupported}
 	if err != nil {
-		resp["error"] = err.Error()
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
 	}
 	writeOK(w, resp)
 }
@@ -905,17 +914,11 @@ func (s *Server) handleSaveRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var parsed map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(req.JSON), &parsed); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON 格式错误: "+err.Error())
+	if _, err := adapters.ParseRules([]byte(req.JSON)); err != nil {
+		writeError(w, http.StatusBadRequest, "规则无效: "+err.Error())
 		return
 	}
-	path := filepath.Join(s.dataDir, "domain_rules.json")
-	if err := os.WriteFile(path, []byte(req.JSON), 0o644); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := s.mgr.ReloadRules(); err != nil {
+	if err := s.mgr.SaveRules([]byte(req.JSON)); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -940,9 +943,21 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	daily, _ := s.manager(r).Store().AllDailyTotals(r.Context(), requestUserID(r.Context()))
-	models, _ := s.manager(r).Store().ListModels(r.Context(), requestUserID(r.Context()))
-	rulesRaw, _ := os.ReadFile(filepath.Join(s.dataDir, "domain_rules.json"))
+	daily, err := s.manager(r).Store().AllDailyTotals(r.Context(), requestUserID(r.Context()))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	models, err := s.manager(r).Store().ListModels(r.Context(), requestUserID(r.Context()))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rulesRaw, err := os.ReadFile(filepath.Join(s.dataDir, "domain_rules.json"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeOK(w, map[string]any{
 		"exported_at": store.NowISO(),
 		"sites":       sites,

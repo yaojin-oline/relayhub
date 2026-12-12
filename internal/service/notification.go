@@ -79,18 +79,23 @@ func (m *Manager) prepareNotificationSecrets(s *model.Settings, old model.Settin
 }
 
 type notificationService struct {
-	m            *Manager
-	queue        chan model.Notification
-	now          func() time.Time
-	makeNotifier func(string, model.Settings) Notifier
-	once         sync.Once
-	cancel       context.CancelFunc
-	lifecycle    sync.Mutex
-	wg           sync.WaitGroup
+	m                 *Manager
+	queue             chan model.Notification
+	now               func() time.Time
+	makeNotifier      func(string, model.Settings) Notifier
+	once              sync.Once
+	cancel            context.CancelFunc
+	lifecycle         sync.Mutex
+	wg                sync.WaitGroup
+	qqSettingsChanged chan struct{}
+	runGateway        func(context.Context, model.Settings)
 }
 
 func newNotificationService(m *Manager) *notificationService {
-	n := &notificationService{m: m, queue: make(chan model.Notification, 128), now: time.Now}
+	n := &notificationService{m: m, queue: make(chan model.Notification, 128), now: time.Now, qqSettingsChanged: make(chan struct{}, 1)}
+	n.runGateway = func(ctx context.Context, s model.Settings) {
+		(&qqBotGateway{settings: s, store: m.store, manager: m}).run(ctx)
+	}
 	n.makeNotifier = func(channel string, s model.Settings) Notifier {
 		if channel == "email" {
 			return &smtpNotifier{settings: s}
@@ -179,17 +184,45 @@ func (n *notificationService) run(ctx context.Context) {
 	}
 }
 
+func (n *notificationService) settingsChanged() {
+	select {
+	case n.qqSettingsChanged <- struct{}{}:
+	default:
+	}
+}
+
 func (n *notificationService) runQQ(ctx context.Context) {
-	for ctx.Err() == nil {
+	var active model.Settings
+	var cancel context.CancelFunc
+	var done chan struct{}
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			<-done
+			cancel = nil
+		}
+	}
+	defer stop()
+	for {
 		s := n.m.Settings()
-		if s.QQBotEnabled && s.QQBotAppID != "" && s.QQBotSecret != "" {
-			(&qqBotGateway{settings: s, store: n.m.store, manager: n.m}).run(ctx)
-			return
+		if cancel == nil || s.QQBotEnabled != active.QQBotEnabled || s.QQBotAppID != active.QQBotAppID || s.QQBotSecret != active.QQBotSecret || s.QQBotWSURL != active.QQBotWSURL {
+			stop()
+			active = s
+			if ctx.Err() == nil && s.QQBotEnabled && s.QQBotAppID != "" && s.QQBotSecret != "" {
+				gatewayCtx, gatewayCancel := context.WithCancel(ctx)
+				cancel = gatewayCancel
+				done = make(chan struct{})
+				go func(done chan struct{}) {
+					defer close(done)
+					defer gatewayCancel()
+					n.runGateway(gatewayCtx, s)
+				}(done)
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(30 * time.Second):
+		case <-n.qqSettingsChanged:
 		}
 	}
 }

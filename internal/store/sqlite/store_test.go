@@ -191,3 +191,16 @@ func TestScopedQueriesUseIndexes(t *testing.T) {
 		})
 	}
 }
+
+func TestProfileThresholdStoredFallbackMatchesDefault(t *testing.T) {
+	st := testStore(t)
+	for _, raw := range []string{`{}`, `{"profile_threshold":0}`, `{"profile_threshold":-1}`} {
+		if err := st.SetKV(context.Background(), "app_settings", raw); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := st.GetSettings(context.Background(), 1)
+		if err != nil || settings.ProfileThreshold != model.DefaultSettings().ProfileThreshold {
+			t.Fatalf("inconsistent stored default for %s: %+v %v", raw, settings, err)
+		}
+	}
+}

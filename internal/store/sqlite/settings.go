@@ -52,7 +52,7 @@ func (s *Store) GetSettings(ctx context.Context, userID int64) (model.Settings, 
 		settings.MaxPagesPerSync = 100
 	}
 	if settings.ProfileThreshold <= 0 {
-		settings.ProfileThreshold = 1.5
+		settings.ProfileThreshold = model.DefaultProfileThreshold
 	}
 	if settings.ProfileMinSamples <= 0 {
 		settings.ProfileMinSamples = 3

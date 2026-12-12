@@ -98,7 +98,10 @@ func main() {
 	apiServer.SetTelemetry(reporter)
 	var handler http.Handler = apiServer.Handler()
 	if cred := os.Getenv("RELAYHUB_AUTH"); cred != "" {
-		handler = basicAuth(cred, handler)
+		handler, err = basicAuth(cred, handler)
+		if err != nil {
+			log.Fatal(err)
+		}
 		log.Printf("已启用 HTTP Basic Auth（用户: %s）", strings.SplitN(cred, ":", 2)[0])
 	}
 	server := &http.Server{

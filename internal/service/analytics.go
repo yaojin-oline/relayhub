@@ -322,7 +322,7 @@ func (m *Manager) computeProfile(ctx context.Context) (model.ProfileState, []Pro
 	settings := m.Settings()
 	threshold := settings.ProfileThreshold
 	if threshold <= 0 {
-		threshold = 2.0
+		threshold = model.DefaultProfileThreshold
 	}
 	warningThreshold := settings.ProfileWarningThreshold
 	if warningThreshold <= 0 || warningThreshold >= threshold {
@@ -669,14 +669,26 @@ func (m *Manager) Analysis(ctx context.Context) (*Analysis, error) {
 	if len(days) > 60 {
 		a.Daily = days[len(days)-60:]
 	}
-	a.TopModels, _ = m.store.TopModels(ctx, m.userID, monthStart, endDay, 10)
-	siteUsage, _ := m.store.TopSites(ctx, m.userID, monthStart, endDay, 5)
-	sites, _ := m.store.ListSites(ctx, m.ownerID())
+	a.TopModels, err = m.store.TopModels(ctx, m.userID, monthStart, endDay, 10)
+	if err != nil {
+		return nil, fmt.Errorf("模型排行查询失败: %w", err)
+	}
+	siteUsage, err := m.store.TopSites(ctx, m.userID, monthStart, endDay, 5)
+	if err != nil {
+		return nil, fmt.Errorf("站点排行查询失败: %w", err)
+	}
+	sites, err := m.store.ListSites(ctx, m.ownerID())
+	if err != nil {
+		return nil, fmt.Errorf("站点列表查询失败: %w", err)
+	}
 	siteByID := map[int64]model.Site{}
 	for _, site := range sites {
 		siteByID[site.ID] = site
 	}
-	latest, _ := m.store.LatestSnapshots(ctx, m.userID)
+	latest, err := m.store.LatestSnapshots(ctx, m.userID)
+	if err != nil {
+		return nil, fmt.Errorf("站点快照查询失败: %w", err)
+	}
 	for _, usage := range siteUsage {
 		site, ok := siteByID[usage.SiteID]
 		if !ok {
